@@ -47,6 +47,19 @@ def _nota(valor: Optional[float]) -> str:
     return ("+" if valor > 0 else "−") + texto
 
 
+# Como a fala foi dita (prosodia_capitulos.ETIQUETAS_DE_VOZ): aqui de novo para o desenho não depender da montagem.
+_ETIQUETAS_DE_VOZ = {
+    "encantamento": "dito com entusiasmo",
+    "forca": "dito com força",
+    "resignacao": "dito com resignação",
+    "sem_entusiasmo": "dito sem entusiasmo",
+}
+
+
+def _etiqueta_voz(chave: Optional[str]) -> str:
+    return _ETIQUETAS_DE_VOZ.get(chave or "", "")
+
+
 def _rotulo_polaridade(polaridade: str) -> str:
     return {"positiva": "elogio", "negativa": "crítica", "mista": "mista", "neutra": "neutra"}.get(polaridade, polaridade)
 
@@ -98,6 +111,7 @@ def _ambiente() -> Environment:
         "pct": _pct,
         "nota": _nota,
         "rotulo_polaridade": _rotulo_polaridade,
+        "etiqueta_voz": _etiqueta_voz,
         "polaridades_em_palavras": graficos.texto_polaridades,
         "barra_polaridade": graficos.barra_polaridade,
         "medidor": graficos.medidor,
@@ -120,18 +134,17 @@ _AMBIENTE = _ambiente()
 def _secoes(relatorio: Dict[str, Any]) -> Dict[str, Any]:
     """Numeração das seções depois dos capítulos: n+1 e n+2 (spec §3.1).
 
-    "Leituras transversais e Matriz" só existe se houver uma das duas coisas;
-    sem nenhuma, a seção some e as reclamações passam a n+1.
+    "Leituras transversais" só existe se houver alguma; sem nenhuma, a seção
+    some e as reclamações passam a n+1. A Matriz de Destaques não é numerada:
+    vem logo depois da visão geral dos temas, antes dos capítulos, porque é
+    onde a voz mais acrescenta ao texto (validação com a Smart Fit, dez/2026).
     """
     n = len(relatorio["capitulos"])
     tem_transversais = bool(relatorio["transversais"])
-    tem_matriz = bool(relatorio["matriz"].get("avaliavel"))
     proximo = n + 1
     transversais = None
-    if tem_transversais or tem_matriz:
-        titulo = ("Leituras transversais e Matriz de Destaques" if tem_transversais and tem_matriz
-                  else "Leituras transversais" if tem_transversais else "Matriz de Destaques")
-        transversais = {"numero": proximo, "titulo": titulo, "tem_transversais": tem_transversais, "tem_matriz": tem_matriz}
+    if tem_transversais:
+        transversais = {"numero": proximo, "titulo": "Leituras transversais", "tem_transversais": True}
         proximo += 1
     return {"transversais": transversais, "reclamacoes": {"numero": proximo, "titulo": TITULO_RECLAMACOES}}
 
@@ -146,11 +159,41 @@ def _visao_geral(relatorio: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
-def _destaques(relatorio: Dict[str, Any], quantos: int = 3) -> List[Dict[str, Any]]:
-    """Os temas mais citados para a capa: os da taxonomia, sem o capítulo Outros, com barra na mesma escala."""
+# A capa mostra os 3 temas mais citados e quem empata com o terceiro, até 5;
+# passou disso, os empatados viram uma linha "Também com n/N".
+DESTAQUES_NA_CAPA = 3
+_MAX_DESTAQUES_COM_EMPATE = 5
+
+
+def _destaques(relatorio: Dict[str, Any], quantos: int = DESTAQUES_NA_CAPA) -> Dict[str, Any]:
+    """Os temas mais citados para a capa, com o critério à vista.
+
+    Entram os temas da taxonomia por número de respondentes. Quem empata com
+    o último entra junto (até 5), para o corte não depender da ordem dos
+    capítulos; o resto do empate vai numa linha. O capítulo "Avaliação geral
+    e outros assuntos" fica fora do ranking, por estar fora da taxonomia
+    validada, mas aparece numa linha própria quando tem respondentes: na
+    validação com a Smart Fit, ele sumir da capa com 2/3 pareceu erro.
+    """
     tipos = {capitulo["id"]: capitulo["tipo"] for capitulo in relatorio["capitulos"]}
-    linhas = [linha for linha in _visao_geral(relatorio) if tipos.get(linha["capitulo"]) != "outros"]
-    return sorted(linhas, key=lambda linha: -linha["respondentes"])[:quantos]
+    todas = _visao_geral(relatorio)
+    linhas = sorted((l for l in todas if tipos.get(l["capitulo"]) != "outros"), key=lambda l: -l["respondentes"])
+    escolhidas = linhas[:quantos]
+    empatadas: List[Dict[str, Any]] = []
+    if len(linhas) > quantos and escolhidas:
+        corte = escolhidas[-1]["respondentes"]
+        mesma_contagem = [l for l in linhas[quantos:] if l["respondentes"] == corte]
+        if len(escolhidas) + len(mesma_contagem) <= _MAX_DESTAQUES_COM_EMPATE:
+            escolhidas = escolhidas + mesma_contagem
+        else:
+            empatadas = mesma_contagem
+    empate = None
+    if empatadas:
+        empate = "Também com {}/{}: {}.".format(
+            empatadas[0]["respondentes"], empatadas[0]["total"], ", ".join(l["tema"] for l in empatadas)
+        )
+    outros = next((l for l in todas if tipos.get(l["capitulo"]) == "outros" and l["respondentes"]), None)
+    return {"linhas": escolhidas, "empate": empate, "outros": outros}
 
 
 def _indice(relatorio: Dict[str, Any], secoes: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -158,6 +201,8 @@ def _indice(relatorio: Dict[str, Any], secoes: Dict[str, Any]) -> List[Dict[str,
         {"nivel": 0, "numero": "", "rotulo": "Resumo executivo", "ancora": "resumo"},
         {"nivel": 0, "numero": "", "rotulo": "Visão geral dos temas", "ancora": "visao-geral"},
     ]
+    if relatorio["matriz"].get("avaliavel"):
+        entradas.append({"nivel": 0, "numero": "", "rotulo": "Matriz de Destaques", "ancora": "matriz"})
     for capitulo in relatorio["capitulos"]:
         entradas.append({"nivel": 1, "numero": capitulo["numero"], "rotulo": capitulo["tema"], "ancora": capitulo["id"]})
         for sub in capitulo.get("subcapitulos", []):

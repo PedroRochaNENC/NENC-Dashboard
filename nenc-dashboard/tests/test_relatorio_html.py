@@ -167,13 +167,22 @@ class DocumentoTests(unittest.TestCase):
 
     def test_numeracao_das_secoes_depois_dos_capitulos(self):
         html = str(relatorio_html.corpo_html(self.rede, com_css=False))
-        self.assertIn('<span class="num">8</span> Leituras transversais e Matriz de Destaques', html)
+        self.assertIn('<span class="num">8</span> Leituras transversais', html)
+        self.assertNotIn("Leituras transversais e Matriz", html)
         self.assertIn('<span class="num">9</span> Reclamações e feedbacks negativos', html)
 
-    def test_sem_transversais_a_secao_vira_so_matriz(self):
+    def test_a_matriz_vem_depois_da_visao_geral_e_antes_dos_capitulos(self):
+        html = str(relatorio_html.corpo_html(self.rede, com_css=False))
+        self.assertLess(html.index('id="visao-geral"'), html.index('id="matriz"'))
+        self.assertLess(html.index('id="matriz"'), html.index('id="c1"'))
+        indice = [e["rotulo"] for e in relatorio_html._contexto(self.rede)["indice"]]
+        self.assertEqual(indice[:3], ["Resumo executivo", "Visão geral dos temas", "Matriz de Destaques"])
+
+    def test_sem_transversais_a_secao_some_e_a_matriz_fica_no_inicio(self):
         html = str(relatorio_html.corpo_html(self.exploratorio, com_css=False))
-        self.assertIn('<span class="num">7</span> Matriz de Destaques', html)
-        self.assertIn('<span class="num">8</span> Reclamações e feedbacks negativos', html)
+        self.assertIn('<h2 class="secao">Matriz de Destaques</h2>', html)
+        self.assertNotIn('id="transversais"', html)
+        self.assertIn('<span class="num">7</span> Reclamações e feedbacks negativos', html)
         self.assertNotIn("Leitura transversal", html)
 
     def test_sem_transversais_nem_matriz_a_secao_some_e_as_reclamacoes_sobem(self):
@@ -210,7 +219,7 @@ class DocumentoTests(unittest.TestCase):
 
     def test_grupo_vazio_da_matriz(self):
         html = str(relatorio_html.corpo_html(self.exploratorio, com_css=False))
-        self.assertIn("Nenhum áudio do recorte neste grupo.", html)
+        self.assertIn("Nenhum respondente do recorte neste grupo.", html)
 
     def test_as_falas_vem_dos_trechos_com_alias_tempo_e_nota(self):
         html = str(relatorio_html.corpo_html(self.rede, com_css=False))
@@ -291,3 +300,73 @@ class DocumentoTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+def _matriz_por_tema(documento):
+    """A Matriz nova (por tema, quatro grupos) no documento de exemplo."""
+    fala = next(iter(documento["trechos"]))
+    documento["trechos"][fala]["voz"] = "forca"
+    linha = {"alias": documento["trechos"][fala]["alias"], "unidade": None, "temas": "Equipamentos", "capitulo": "c1",
+             "frase": "A máquina travou no meio do ciclo", "fala": fala, "texto": -0.8, "voz": -0.5, "ativacao": 0.2}
+    grupos = []
+    for chave, titulo in (("encantamento", "Elogios ditos com entusiasmo"), ("forca", "Críticas ditas com força"),
+                          ("resignacao", "Críticas ditas com resignação"), ("sem_entusiasmo", "Elogios ditos sem entusiasmo")):
+        linhas = [dict(linha)] if chave == "forca" else []
+        grupos.append({"chave": chave, "titulo": titulo, "descricao": "d", "linhas": linhas, "total": len(linhas),
+                       "fora_da_tabela": 0, "voz_no_grupo": None, "perfil": "", "acao": ""})
+    documento["matriz"] = {"avaliavel": True, "por_tema": True, "grupos": grupos}
+    return documento
+
+
+class MatrizPorTemaTests(unittest.TestCase):
+    def setUp(self):
+        self.documento = _matriz_por_tema(exemplos.exploratorio())
+
+    def test_contract(self):
+        self.assertEqual(esquema.erros_do_esquema(self.documento), [])
+        self.assertEqual(esquema.erros_de_referencia(self.documento), [])
+
+    def test_quadrants_tables_and_voice_tag(self):
+        html = str(relatorio_html.corpo_html(self.documento, com_css=False))
+        texto = _texto_visivel(html)
+        self.assertIn('class="quadro-matriz"', html)
+        self.assertIn("1 Críticas ditas com força", texto)
+        self.assertIn("0 Elogios ditos com entusiasmo", texto)
+        self.assertIn("<th>Tema</th><th>O que disse</th>", html)
+        self.assertIn("“A máquina travou no meio do ciclo”", texto)
+        self.assertIn("dito com força", texto)
+
+    def test_broken_fala_reference_is_reported(self):
+        self.documento["matriz"]["grupos"][1]["linhas"][0]["fala"] = "t999"
+        self.assertTrue(any("matriz/forca" in e for e in esquema.erros_de_referencia(self.documento)))
+
+
+class CapaTests(unittest.TestCase):
+    def _capa(self, contagens, outros=0, total=10):
+        capitulos = [{"id": "c{}".format(i), "tipo": "tag"} for i in range(1, len(contagens) + 1)]
+        visao = [{"capitulo": "c{}".format(i), "tema": "Tema {}".format(i), "respondentes": n, "total": total,
+                  "polaridades": {"positiva": n}} for i, n in enumerate(contagens, 1)]
+        if outros:
+            capitulos.append({"id": "c99", "tipo": "outros"})
+            visao.append({"capitulo": "c99", "tema": "Avaliação geral e outros assuntos", "respondentes": outros,
+                          "total": total, "polaridades": {"positiva": outros}})
+        return relatorio_html._destaques({"capitulos": capitulos, "visao_geral": visao})
+
+    def test_ties_with_the_third_come_along(self):
+        # Bela Vista II: Staff 2/3 e três temas com 1/3; o Aplicativo ficava de fora pela ordem.
+        capa = self._capa([2, 1, 1, 1], outros=2, total=3)
+        self.assertEqual([l["tema"] for l in capa["linhas"]], ["Tema 1", "Tema 2", "Tema 3", "Tema 4"])
+        self.assertIsNone(capa["empate"])
+        self.assertEqual(capa["outros"]["respondentes"], 2)
+
+    def test_too_many_ties_become_a_line(self):
+        capa = self._capa([3, 1, 1, 1, 1, 1, 1])
+        self.assertEqual(len(capa["linhas"]), 3)
+        self.assertEqual(capa["empate"], "Também com 1/10: Tema 4, Tema 5, Tema 6, Tema 7.")
+
+    def test_cover_shows_the_criterion_and_the_off_taxonomy_line(self):
+        html = relatorio_html.documento_html(exemplos.rede())
+        texto = _texto_visivel(html)
+        self.assertIn("Temas da taxonomia, por número de respondentes", texto)
+        self.assertIn("fora da taxonomia validada", texto)

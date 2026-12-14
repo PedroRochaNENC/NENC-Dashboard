@@ -1638,6 +1638,13 @@ def agregar(
                 numero = _inteiro(trecho.get("linha"))
                 if numero is not None:
                     falas_de_alerta.add((audio.audio_id, numero))
+                # As outras frases do mesmo segmento do Whisper também saem:
+                # a frase vizinha da de alerta pode carregar o contexto dela.
+                segmento = _inteiro(trecho.get("segmento_idx"))
+                if segmento is not None:
+                    falas_de_alerta.update(
+                        (audio.audio_id, linha.numero) for linha in audio.linhas if linha.segmento_idx == segmento
+                    )
                 trechos_de_alerta.setdefault(str(audio.session_id), []).append((
                     _inteiro(trecho.get("segmento_idx")), _numero(trecho.get("inicio_s")), _numero(trecho.get("fim_s"))
                 ))
@@ -2593,7 +2600,10 @@ def _secao_perguntas(perguntas: Sequence[dict]) -> str:
 
 
 def _limitacoes(
-    agregacao: Agregacao, sumarios: Optional[Tuple[int, int]], sumarios_fora: int = 0
+    agregacao: Agregacao,
+    sumarios: Optional[Tuple[int, int]],
+    sumarios_fora: int = 0,
+    limitacao_da_matriz: Optional[str] = None,
 ) -> List[str]:
     itens = []
     if agregacao.tipo_projeto == PESQUISA_OPINIAO:
@@ -2659,7 +2669,9 @@ def _limitacoes(
             )
         )
     matriz = agregacao.matriz
-    if matriz.avaliavel:
+    if limitacao_da_matriz:
+        itens.append(limitacao_da_matriz)
+    elif matriz.avaliavel:
         itens.append(
             "Matriz: terços sobre os {} áudios do projeto com índice combinado, com ou sem filtro; a "
             "tabela lista só os do recorte e mostra até {} por grupo.".format(
@@ -2717,6 +2729,7 @@ def apendice_markdown(
     sumarios: Optional[Tuple[int, int]] = None,
     incluir_legenda: bool = True,
     sumarios_fora: int = 0,
+    matriz: Optional[Tuple[str, str]] = None,
 ) -> str:
     """O apêndice técnico, gerado pelo código, só com os áudios do recorte.
 
@@ -2726,7 +2739,8 @@ def apendice_markdown(
     `sumarios`, o par (com, sem) de contar_sumarios; e `sumarios_fora`,
     quantos sumários ficaram fora da mensagem da IA pelo limite de tamanho.
     As falas classificadas em alerta crítico ficam fora de tudo o que cita
-    fala aqui.
+    fala aqui. `matriz`, no relatório por tema, é o par (números, limitação)
+    da Matriz por tema (prosodia_capitulos), no lugar da Matriz por áudio.
     """
     sinc_projeto = sem_falas_de_alerta(sinc_projeto, agregacao)
     transcricao_projeto = sem_falas_de_alerta(transcricao_projeto, agregacao)
@@ -2778,7 +2792,9 @@ def apendice_markdown(
     ))
     secoes.append(("Índice combinado", _secao_indice(sinc, agregacao.reguas.valencia, sessoes)))
     # O corpo mostra a Matriz e o Termômetro sem números; eles ficam aqui.
-    if agregacao.matriz.avaliavel:
+    if matriz is not None:
+        secoes.append(("Matriz de Destaques — números", matriz[0]))
+    elif agregacao.matriz.avaliavel:
         secoes.append(("Matriz de Destaques — números", matriz_markdown(agregacao, numeros=True)))
     secoes.append(("Termômetro — conta", termometro_conta_markdown(agregacao)))
     secoes.append(("Divergências voz × texto", divergencias_markdown(agregacao, sinc_projeto)))
@@ -2786,7 +2802,9 @@ def apendice_markdown(
         secoes.append(("Legenda dos áudios", legenda_markdown(agregacao)))
     secoes.append((
         "Limitações e cortes aplicados",
-        "\n".join("- " + item for item in _limitacoes(agregacao, sumarios, sumarios_fora)),
+        "\n".join("- " + item for item in _limitacoes(
+            agregacao, sumarios, sumarios_fora, matriz[1] if matriz is not None else None
+        )),
     ))
     return "\n\n".join("#### {}\n\n{}".format(titulo, corpo) for titulo, corpo in secoes)
 

@@ -101,6 +101,8 @@ _CAPITULO = {
         "subcapitulos": {"type": "array", "items": _SUBCAPITULO},
         # Os subtemas que não ganharam subcapítulo, numa linha.
         "demais": _TEXTO_OU_NULO,
+        # As falas das críticas entre eles, que a linha sozinha escondia.
+        "demais_falas": _IDS,
         "hipotese": {
             "type": ["object", "null"],
             "required": ["texto", "como_validar", "apoia_em"],
@@ -143,6 +145,8 @@ _TRECHO = {
         "unidade": _TEXTO_OU_NULO,
         "capitulo": _TEXTO,
         "subcapitulo": _TEXTO_OU_NULO,
+        # Como a fala foi dita, quando a voz acrescenta algo ao texto (grupo da Matriz).
+        "voz": {"enum": ["encantamento", "forca", "resignacao", "sem_entusiasmo", None]},
     },
 }
 
@@ -150,7 +154,8 @@ _GRUPO_DA_MATRIZ = {
     "type": "object",
     "required": ["chave", "titulo", "descricao", "linhas"],
     "properties": {
-        "chave": {"enum": ["vinculo", "risco"]},
+        # "vinculo" e "risco" são da Matriz por áudio, de análises salvas antes de dez/2026.
+        "chave": {"enum": ["vinculo", "risco", "encantamento", "forca", "resignacao", "sem_entusiasmo"]},
         "titulo": _TEXTO,
         "descricao": _TEXTO,
         "linhas": {
@@ -163,9 +168,16 @@ _GRUPO_DA_MATRIZ = {
                     "unidade": _TEXTO_OU_NULO,
                     "temas": _TEXTO,
                     "frase": _TEXTO,
+                    # Matriz por tema: o capítulo, a fala (id em trechos) e os números do Anexo.
+                    "capitulo": _TEXTO,
+                    "fala": _TEXTO,
+                    "texto": {"type": ["number", "null"]},
+                    "voz": {"type": ["number", "null"]},
+                    "ativacao": {"type": ["number", "null"]},
                 },
             },
         },
+        "total": _INTEIRO,
         "fora_da_tabela": _INTEIRO,
         "voz_no_grupo": _TEXTO_OU_NULO,
         "perfil": _TEXTO_OU_NULO,
@@ -288,6 +300,8 @@ ESQUEMA: Dict[str, Any] = {
             "required": ["avaliavel", "grupos"],
             "properties": {
                 "avaliavel": {"type": "boolean"},
+                # A Matriz por tema, em quatro grupos; sem ele, a por áudio das análises antigas.
+                "por_tema": {"type": "boolean"},
                 "grupos": {"type": "array", "items": _GRUPO_DA_MATRIZ},
             },
         },
@@ -348,6 +362,7 @@ def erros_de_referencia(relatorio: Dict[str, Any]) -> List[str]:
 
     for capitulo in capitulos.values():
         conferir_falas(capitulo["id"], capitulo.get("falas"))
+        conferir_falas(capitulo["id"] + "/demais", capitulo.get("demais_falas"))
         for sub in capitulo.get("subcapitulos", []):
             conferir_falas(sub["id"], sub.get("falas"))
             conferir_falas(sub["id"] + "/critica", (sub.get("critica") or {}).get("falas"))
@@ -361,6 +376,8 @@ def erros_de_referencia(relatorio: Dict[str, Any]) -> List[str]:
         conferir_falas("reclamacoes/" + str(item.get("posicao")), item.get("falas"))
     for isolada in relatorio.get("reclamacoes", {}).get("isoladas", []):
         conferir_falas("reclamacoes/isoladas", [isolada.get("fala")])
+    for grupo in relatorio.get("matriz", {}).get("grupos", []):
+        conferir_falas("matriz/" + str(grupo.get("chave")), [l["fala"] for l in grupo.get("linhas", []) if l.get("fala")])
     for transversal in relatorio.get("transversais", []):
         for destino in transversal.get("capitulos", []):
             if destino not in capitulos:

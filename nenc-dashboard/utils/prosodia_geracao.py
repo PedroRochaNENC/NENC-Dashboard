@@ -826,6 +826,7 @@ def _gerar_por_tema(
     apendice = rel.apendice_markdown(
         agregacao, sinc_projeto, transcricao_projeto, perguntas_ativacao,
         (sumarios.com, sumarios.sem), incluir_legenda, sumarios.fora_do_limite,
+        matriz=(capitulos.matriz_numeros_markdown(documento), capitulos.limitacao_da_matriz(documento)),
     )
     texto = capitulos.markdown_do_relatorio(documento).rstrip() + "\n\n## Apêndice técnico\n\n" + apendice.strip() + "\n"
     relatorio = rel.Relatorio(

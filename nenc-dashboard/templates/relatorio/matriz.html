@@ -1,43 +1,64 @@
-{#- Leituras transversais e Matriz de Destaques (spec §3.5). -#}
-<section class="fechamento fluxo" id="transversais">
-  <h1 class="secao"><span class="num">{{ secao_transversais.numero }}</span> {{ secao_transversais.titulo }}</h1>
+{#- Matriz de Destaques: o que a voz acrescenta ao texto. Vem logo depois da visão geral dos temas.
+    `matriz.por_tema` é a de quatro grupos, por áudio e tema; sem ele, a por áudio das análises antigas. -#}
+{% from "_macros.html" import falas %}
+<section class="matriz-secao" id="matriz">
+  <h2 class="secao">Matriz de Destaques</h2>
+  {% set com_unidade = unidades_no_recorte > 1 %}
+  {% if matriz.por_tema %}
+  <p class="matriz-intro">O que a voz acrescenta ao que foi dito. O texto diz se é elogio ou crítica; o tom e a energia da voz, comparados com o habitual do projeto, dizem como foi dito. Cada linha é um respondente num tema, com a fala que mais mostra o grupo: são casos para ouvir, não estatística.</p>
+  {% set por_chave = {} %}
+  {% for grupo in matriz.grupos %}{% set _ = por_chave.update({grupo.chave: grupo}) %}{% endfor %}
+  <table class="quadro-matriz">
+    <thead><tr><th></th><th>Dito com emoção</th><th>Dito sem energia ou sem entusiasmo</th></tr></thead>
+    <tbody>
+      {% for linha_do_quadro, celulas in (("Elogio", ("encantamento", "sem_entusiasmo")), ("Crítica", ("forca", "resignacao"))) %}
+      <tr>
+        <th>{{ linha_do_quadro }}</th>
+        {% for chave in celulas %}
+        {% set grupo = por_chave.get(chave) %}
+        <td class="quadrante quadrante--{{ chave }}">
+          {% if grupo %}<a href="#matriz-{{ chave }}"><strong>{{ grupo.total if grupo.total is not none else grupo.linhas|length }}</strong> {{ grupo.titulo }}</a>{% else %}<span class="vazio">não avaliável: sem dado de energia da voz</span>{% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
 
-  {% for item in transversais %}
-  <div class="cartao cartao--transversal">
-    <span class="rotulo">Leitura transversal</span>
-    <p>{{ item.texto }}</p>
-    <p class="campo"><strong>Apoia-se nos capítulos</strong> {{ item.capitulos|referencias_de_capitulo(numeros_de_capitulo) }}. <strong>Como validar:</strong> {{ item.como_validar }}</p>
-  </div>
-  {% endfor %}
-
-  {% if matriz.avaliavel %}
-  {% if secao_transversais.tem_transversais %}<h2 class="secao" id="matriz">Matriz de Destaques</h2>{% else %}<span id="matriz"></span>{% endif %}
   {% for grupo in matriz.grupos %}
-  <div class="grupo-matriz">
+  <div class="grupo-matriz grupo-matriz--{{ grupo.chave }}" id="matriz-{{ grupo.chave }}">
     <h3>{{ grupo.titulo }}</h3>
     <p class="descricao">{{ grupo.descricao }}</p>
     {% if grupo.linhas %}
-    {% set com_unidade = unidades_no_recorte > 1 %}
     <table class="matriz">
+      {% if matriz.por_tema %}
+      <thead><tr><th>Áudio</th>{% if com_unidade %}<th>Unidade</th>{% endif %}<th>Tema</th><th>O que disse</th></tr></thead>
+      <tbody>
+      {% for linha in grupo.linhas %}
+        <tr><td class="alias">{{ linha.alias }}</td>{% if com_unidade %}<td class="unidade">{{ linha.unidade or "—" }}</td>{% endif %}<td class="temas">{% if linha.capitulo %}<a href="#{{ linha.capitulo }}">{{ linha.temas }}</a>{% else %}{{ linha.temas }}{% endif %}</td><td class="frase">“{{ linha.frase }}”{% if linha.fala and linha.fala in trechos and trechos[linha.fala].tempo %} <span class="tempo">{{ trechos[linha.fala].tempo }}</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+      {% else %}
       <thead><tr><th>Áudio</th>{% if com_unidade %}<th>Unidade</th>{% endif %}<th>Temas</th><th>Em uma frase</th></tr></thead>
       <tbody>
       {% for linha in grupo.linhas %}
         <tr><td class="alias">{{ linha.alias }}</td>{% if com_unidade %}<td class="unidade">{{ linha.unidade or "—" }}</td>{% endif %}<td class="temas">{{ linha.temas }}</td><td>{{ linha.frase }}</td></tr>
       {% endfor %}
       </tbody>
+      {% endif %}
     </table>
-    {% if grupo.fora_da_tabela %}<p class="nota">Mais {{ grupo.fora_da_tabela }} {{ "áudio" if grupo.fora_da_tabela == 1 else "áudios" }} no grupo, fora da tabela.</p>{% endif %}
+    {% if grupo.fora_da_tabela %}<p class="nota">Mais {{ grupo.fora_da_tabela }} {{ "linha" if matriz.por_tema else "áudio" }}{{ "" if grupo.fora_da_tabela == 1 else "s" }} no grupo, fora da tabela.</p>{% endif %}
     {% if grupo.voz_no_grupo %}<p class="nota">{{ grupo.voz_no_grupo }}</p>{% endif %}
     {% if grupo.perfil or grupo.acao %}
     <div class="leitura">
       {% if grupo.perfil %}<p><strong>Perfil:</strong> {{ grupo.perfil }}</p>{% endif %}
-      {% if grupo.acao %}<p><strong>Ação:</strong> {{ grupo.acao }}</p>{% endif %}
+      {% if grupo.acao %}<p><strong>{{ "O que acompanhar" if exploratoria else "Ação" }}:</strong> {{ grupo.acao }}</p>{% endif %}
     </div>
     {% endif %}
     {% else %}
-    <p class="vazio">Nenhum áudio do recorte neste grupo.</p>
+    <p class="vazio">Nenhum respondente do recorte neste grupo.</p>
     {% endif %}
   </div>
   {% endfor %}
-  {% endif %}
 </section>

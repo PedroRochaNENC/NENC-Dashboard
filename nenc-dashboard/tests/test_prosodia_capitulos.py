@@ -205,11 +205,40 @@ class AgregacaoPorCapituloTests(_Base):
         self.assertEqual(cap["texto"], "")
         self.assertIsNone(cap["hipotese"])
 
+    def test_isolated_chapter_with_two_respondents_shows_both_with_the_critique_first(self):
+        # "2 elogios" mostrava um elogio só: o outro respondente sumia do capítulo.
+        audios, _ = _cenario()
+        extras = [
+            _audio(30, [("Paguei pelo aplicativo e a cobrança veio em dobro no cartão", -0.7)],
+                   _tema("Pagamento", "cobrança em dobro", "negativa", 1)),
+            _audio(31, [("Gosto de pagar pelo aplicativo porque libera a máquina na hora", 0.8)],
+                   _tema("Pagamento", "pagamento pelo app", "positiva", 1)),
+        ]
+        todos = audios + extras
+        agregacao = rel.agregar(todos, [a.audio_id for a in todos], TAXONOMIA, PESQUISA_OPINIAO)
+        doc = capitulos.montar_relatorio(agregacao, TAXONOMIA, CONSOLIDACAO, CABECALHO)
+        cap = next(c for c in doc["capitulos"] if c["tema"] == "Pagamento")
+        trechos = doc["trechos"]
+        self.assertEqual(cap["faixa"], rel.MENCAO_ISOLADA)
+        self.assertEqual(len(cap["falas"]), capitulos.MAX_FALAS_ISOLADA)
+        self.assertEqual(len({trechos[i]["alias"] for i in cap["falas"]}), 2)
+        self.assertTrue(trechos[cap["falas"][0]]["critica"])
+        self.assertEqual(capitulos.erros(doc), [])
+
     def test_outros_is_the_last_chapter_with_seal_and_candidates_as_subchapters(self):
         cap = self.caps[capitulos.TITULO_OUTROS]
         self.assertEqual((cap["tipo"], cap["selo"], cap["faixa"]), ("outros", capitulos.SELO_OUTROS, ""))
         self.assertEqual([(s["nome"], s["respondentes"]) for s in cap["subcapitulos"]], [("Avaliação geral", 3)])
         self.assertEqual(cap["demais"], "Outros assuntos: horário 1")
+        # "horário" é neutro: sem crítica, a linha fica sem fala.
+        self.assertEqual(cap["demais_falas"], [])
+
+    def test_critique_without_subchapter_keeps_its_fala_next_to_the_line(self):
+        # A crítica de "porta da máquina" ficava só na contagem da linha.
+        cap = self.caps["Equipamentos"]
+        self.assertEqual(len(cap["demais_falas"]), 1)
+        self.assertIn("porta da máquina emperra", self._texto(cap["demais_falas"][0]))
+        self.assertIn("porta da máquina emperra", capitulos.markdown_do_relatorio(self.doc))
 
     def test_voice_not_evaluable_without_five_respondents_with_voice(self):
         voz = self.caps["Equipamentos"]["voz"]
@@ -360,3 +389,135 @@ class MarkdownTests(_Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# Matriz de Destaques por tema
+# ---------------------------------------------------------------------------
+
+def _com_voz(agregacao, leituras):
+    """A agregação com a voz de cada trecho trocada: `leituras` vai de (audio_id, linha) à LeituraTrecho."""
+    ocorrencias = {
+        rotulo: [
+            (resp, trecho, leituras.get((trecho.audio_id, trecho.linha), leitura))
+            for resp, trecho, leitura in lista
+        ]
+        for rotulo, lista in agregacao.ocorrencias.items()
+    }
+    regua = rel.sinais.ReferenciaVoz(0.0, 1.0, 100, 12)
+    return dataclasses.replace(
+        agregacao,
+        ocorrencias=ocorrencias,
+        reguas=rel.Reguas(regua, regua),
+        matriz=rel.Matriz(audios_com_indice=12),
+    )
+
+
+def _voz(nota, voz, ativacao=0.0, peso=3.0):
+    return rel.LeituraTrecho(voz=voz, ativacao=ativacao, peso=peso, nota_texto=nota)
+
+
+class QuadranteTests(unittest.TestCase):
+    def test_the_four_groups(self):
+        self.assertEqual(capitulos.quadrante(0.8, 0.4, 0.0), capitulos.ENCANTAMENTO)
+        self.assertEqual(capitulos.quadrante(0.8, -0.3, 0.0), capitulos.SEM_ENTUSIASMO)
+        self.assertEqual(capitulos.quadrante(-0.8, -0.4, 0.0), capitulos.FORCA)
+        self.assertEqual(capitulos.quadrante(-0.8, 0.0, 0.9), capitulos.FORCA)
+        self.assertEqual(capitulos.quadrante(-0.8, -0.4, -0.9), capitulos.RESIGNACAO)
+
+    def test_voice_in_the_usual_range_adds_nothing(self):
+        self.assertIsNone(capitulos.quadrante(0.8, 0.1, 0.0))
+        self.assertIsNone(capitulos.quadrante(-0.8, -0.1, 0.1))
+        self.assertIsNone(capitulos.quadrante(0.1, 0.9, 0.9))
+        self.assertIsNone(capitulos.quadrante(None, 0.9, 0.9))
+        self.assertIsNone(capitulos.quadrante(0.8, None, 0.9))
+
+
+class MatrizTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        _, agregacao = _cenario()
+        cls.agregacao = _com_voz(agregacao, {
+            (1, 1): _voz(-0.8, -0.5, 0.2),   # crítica com o tom mais negativo: força
+            (5, 1): _voz(-0.6, 0.0, -0.8),   # crítica sem energia: resignação
+            (6, 1): _voz(0.8, 0.5),          # elogio com entusiasmo
+            (6, 2): _voz(0.6, 0.4),          # o mesmo áudio, noutro tema (Outros)
+            (7, 2): _voz(0.7, -0.4),         # elogio sem entusiasmo
+            (9, 1): _voz(0.9, 0.05),         # elogio com a voz no habitual: fora
+            (12, 1): _voz(-0.6, -0.5, peso=0.4),  # voz curta demais: fora
+        })
+        cls.doc = capitulos.montar_relatorio(cls.agregacao, TAXONOMIA, CONSOLIDACAO, CABECALHO)
+        cls.grupos = {g["chave"]: g for g in cls.doc["matriz"]["grupos"]}
+
+    def _linhas(self, chave):
+        return [(l["alias"], l["temas"]) for l in self.grupos[chave]["linhas"]]
+
+    def test_the_document_follows_the_contract(self):
+        self.assertEqual(capitulos.erros(self.doc), [])
+        self.assertTrue(self.doc["matriz"]["por_tema"])
+        self.assertEqual(list(self.grupos), list(capitulos.CHAVES_DA_MATRIZ))
+
+    def test_each_line_is_an_audio_in_a_theme(self):
+        self.assertEqual(self._linhas(capitulos.ENCANTAMENTO), [
+            ("Áudio 06", "Equipamentos"), ("Áudio 06", "Avaliação geral (fora da taxonomia)"),
+        ])
+        self.assertEqual(self._linhas(capitulos.SEM_ENTUSIASMO), [("Áudio 07", "Avaliação geral (fora da taxonomia)")])
+        self.assertEqual(self._linhas(capitulos.FORCA), [("Áudio 01", "Equipamentos")])
+        self.assertEqual(self._linhas(capitulos.RESIGNACAO), [("Áudio 05", "Equipamentos")])
+
+    def test_voice_in_the_usual_range_or_too_short_stays_out(self):
+        aliases = {l["alias"] for g in self.grupos.values() for l in g["linhas"]}
+        self.assertNotIn("Áudio 09", aliases)
+        self.assertNotIn("Áudio 12", aliases)
+
+    def test_line_carries_the_fala_and_the_numbers_for_the_annex(self):
+        linha = self.grupos[capitulos.FORCA]["linhas"][0]
+        self.assertIn("máquina travou no meio do ciclo", linha["frase"])
+        self.assertEqual(self.doc["trechos"][linha["fala"]]["alias"], "Áudio 01")
+        self.assertEqual((linha["texto"], linha["voz"], linha["ativacao"]), (-0.8, -0.5, 0.2))
+        anexo = capitulos.matriz_numeros_markdown(self.doc)
+        self.assertIn("Críticas ditas com força", anexo)
+        self.assertIn("| Áudio 01 |", anexo)
+
+    def test_each_fala_carries_how_it_was_said(self):
+        por_alias = {(t["alias"], t["texto"][:20]): t.get("voz") for t in self.doc["trechos"].values()}
+        self.assertIn(capitulos.FORCA, por_alias.values())
+        voz_do_01 = [t["voz"] for t in self.doc["trechos"].values() if t["alias"] == "Áudio 01" and t["critica"]]
+        self.assertEqual(voz_do_01, [capitulos.FORCA])
+
+    def test_markdown_puts_the_matriz_after_the_overview(self):
+        texto = capitulos.markdown_do_relatorio(self.doc)
+        self.assertLess(texto.index("## Visão geral dos temas"), texto.index("## Matriz de Destaques"))
+        self.assertLess(texto.index("## Matriz de Destaques"), texto.index("## 1. Equipamentos"))
+        self.assertIn("**Elogios ditos com entusiasmo**", texto)
+
+    def test_without_activation_the_resignation_group_is_left_out(self):
+        agregacao = dataclasses.replace(self.agregacao, reguas=rel.Reguas(self.agregacao.reguas.valencia, None))
+        doc = capitulos.montar_relatorio(agregacao, TAXONOMIA, CONSOLIDACAO, CABECALHO)
+        self.assertNotIn(capitulos.RESIGNACAO, [g["chave"] for g in doc["matriz"]["grupos"]])
+
+    def test_not_evaluable_without_the_project_voice_ruler(self):
+        _, agregacao = _cenario()
+        doc = capitulos.montar_relatorio(agregacao, TAXONOMIA, CONSOLIDACAO, CABECALHO)
+        self.assertEqual(doc["matriz"], {"avaliavel": False, "grupos": []})
+        self.assertIn("não avaliável", capitulos.matriz_numeros_markdown(doc))
+
+
+class AlertaEmFrasesTests(unittest.TestCase):
+    def test_the_other_sentence_of_an_alert_segment_is_left_out_too(self):
+        linhas = (
+            Linha(1, "Respondente", "Sumiu minha bolsa da bancada enquanto eu esperava a secadora.", 0.0, 4.0, 7),
+            Linha(2, "Respondente", "A máquina travou de novo com a roupa molhada dentro dela.", 4.0, 8.0, 7),
+        )
+        audio = rel.AudioDoProjeto(
+            40, "wa_+551199000040_40", linhas,
+            {"respondente": None, "respondente_incerto": False, "emergentes": [], "temas": [
+                {"subtema": "Alerta Crítico", "detalhe": "", "polaridade": "negativa", "evidencia": "bolsa",
+                 "trechos": [{"linha": 1, "segmento_idx": 7}]},
+                {"subtema": "Equipamentos", "detalhe": "máquina travou", "polaridade": "negativa", "evidencia": "x",
+                 "trechos": [{"linha": 2, "segmento_idx": 7}]},
+            ]},
+            datetime(2026, 10, 1),
+        )
+        agregacao = rel.agregar([audio], [40], TAXONOMIA, PESQUISA_OPINIAO)
+        self.assertEqual(agregacao.falas_de_alerta, frozenset({(40, 1), (40, 2)}))

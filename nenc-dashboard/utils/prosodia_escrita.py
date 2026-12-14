@@ -29,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+from utils import prosodia_capitulos as capitulos_mod
 from utils import prosodia_mascara as mascara
 from utils import prosodia_prompts as prompts
 from utils import prosodia_relatorio as rel
@@ -103,7 +104,12 @@ ESQUEMA_SINTESE = _objeto({
     "abertura_reclamacoes": _TEXTO,
     "matriz": {
         "type": "array",
-        "items": _objeto({"chave": {"type": "string", "enum": ["vinculo", "risco"]}, "perfil": _TEXTO, "acao": _TEXTO}),
+        # As quatro chaves da Matriz por tema; "vinculo" e "risco" são da por áudio, de análises antigas.
+        "items": _objeto({
+            "chave": {"type": "string", "enum": list(capitulos_mod.CHAVES_DA_MATRIZ) + ["vinculo", "risco"]},
+            "perfil": _TEXTO,
+            "acao": _TEXTO,
+        }),
     },
 })
 
@@ -229,7 +235,8 @@ def _tarefa(documento: dict, capitulo: dict) -> str:
     alvo = destino(documento, capitulo)
     if capitulo.get("faixa") == rel.MENCAO_ISOLADA:
         corpo = ("Capítulo de menção isolada: escreva \"texto\" (um parágrafo com o que foi dito) e escolha "
-                 "uma fala em \"falas\". \"subcapitulos\" é [].")
+                 "até duas falas em \"falas\", de áudios diferentes; havendo elogio e crítica, uma de cada. "
+                 "\"subcapitulos\" é [].")
     elif capitulo.get("tipo") == "outros":
         corpo = ("Capítulo \"Avaliação geral e outros assuntos\", fora da taxonomia validada: escreva \"texto\" "
                  "(uma ou duas frases de abertura) e cada subcapítulo.")
@@ -288,7 +295,8 @@ def mensagem_da_sintese(documento: dict, contexto: str = "") -> str:
     grupos = "\n\n".join(
         "### {} ({})\n{}\n{}{}".format(
             g["titulo"], g["chave"], g["descricao"],
-            "\n".join("- {} · {} · {}".format(l["alias"], l["temas"], l["frase"]) for l in g["linhas"]) or "Nenhum áudio.",
+            "\n".join("- {} · {} · {}".format(l["alias"], l["temas"], l["frase"]) for l in g["linhas"])
+            or "Nenhum respondente.",
             "\n" + g["voz_no_grupo"] if g.get("voz_no_grupo") else "",
         )
         for g in matriz.get("grupos", [])
@@ -359,7 +367,7 @@ def aplicar_capitulo(documento: dict, capitulo: dict, resposta: dict) -> Tuple[d
 
     if cap.get("faixa") == rel.MENCAO_ISOLADA:
         cap["texto"] = _limpa(resposta.get("texto"))
-        escolhidas = falas_escolhidas(resposta.get("falas"), 1)
+        escolhidas = falas_escolhidas(resposta.get("falas"), capitulos_mod.MAX_FALAS_ISOLADA)
         if escolhidas:
             cap["falas"] = escolhidas
     elif cap.get("tipo") == "outros":

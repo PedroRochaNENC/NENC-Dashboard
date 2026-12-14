@@ -58,11 +58,13 @@
     {% endif %}
   </section>
 
+  {% if matriz.avaliavel %}{% include "matriz.html" %}{% endif %}
+
   {% for cap in capitulos %}
     {% include "capitulo.html" %}
   {% endfor %}
 
-  {% if secao_transversais %}{% include "matriz.html" %}{% endif %}
+  {% if secao_transversais %}{% include "transversais.html" %}{% endif %}
 
   {% include "reclamacoes.html" %}
 

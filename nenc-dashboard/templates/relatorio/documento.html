@@ -39,12 +39,16 @@
     </div>
   </div>
 
-  {% if destaques %}
+  {% if destaques.linhas %}
   <div class="destaques">
     <span class="rotulo">Temas mais citados</span>
-    {% for linha in destaques %}
+    {% for linha in destaques.linhas %}
     <div class="destaque"><strong>{{ linha.tema }}</strong><span>{{ linha.respondentes }}/{{ linha.total }} · {{ linha.respondentes|pct(linha.total) }}%</span><span>{{ linha.polaridades|barra_polaridade(linha.largura, 8) }}</span></div>
     {% endfor %}
+    {% if destaques.outros %}
+    <div class="destaque destaque--fora"><strong>{{ destaques.outros.tema }}</strong><span>{{ destaques.outros.respondentes }}/{{ destaques.outros.total }} · {{ destaques.outros.respondentes|pct(destaques.outros.total) }}%</span><span>fora da taxonomia validada</span></div>
+    {% endif %}
+    <p class="criterio">Temas da taxonomia, por número de respondentes; empates com o terceiro entram juntos.{% if destaques.empate %} {{ destaques.empate }}{% endif %} Todos os temas estão na visão geral.</p>
   </div>
   {% endif %}
 

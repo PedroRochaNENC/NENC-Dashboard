@@ -227,6 +227,20 @@ class AplicarTests(_Base):
         self.assertIn("a hipótese se apoia só em subcapítulo com 1 ou 2 respondentes", erros)
         self.assertTrue(any("c9.s9" in e for e in erros))
 
+    def test_isolated_chapter_keeps_up_to_two_falas(self):
+        cap, resposta = self._resposta("Estacionamento")
+        resposta["falas"] = list(cap["candidatas"]) * 2
+
+        escrito, _ = escrita.aplicar_capitulo(self.doc, cap, resposta)
+
+        self.assertLessEqual(len(escrito["falas"]), capitulos.MAX_FALAS_ISOLADA)
+        self.assertIn("até duas falas", escrita.mensagem_do_capitulo(self.doc, cap))
+
+    def test_synthesis_schema_knows_the_four_matriz_groups(self):
+        chaves = escrita.ESQUEMA_SINTESE["properties"]["matriz"]["items"]["properties"]["chave"]["enum"]
+        for chave in capitulos.CHAVES_DA_MATRIZ:
+            self.assertIn(chave, chaves)
+
     def test_two_falas_from_the_same_audio_count_once(self):
         cap, resposta = self._resposta("Equipamentos")
         candidata = cap["candidatas"][0]

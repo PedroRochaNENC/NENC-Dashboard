@@ -43,6 +43,12 @@ MIN_PALAVRAS = 6
 MIN_PALAVRAS_DE_CONTEUDO = 2
 MAX_FALAS_POR_SUBCAPITULO = 2
 MAX_FALAS_POR_RECLAMACAO = 2
+# Menção isolada: até duas falas, de respondentes diferentes, a crítica
+# primeiro. Com uma só, "2 elogios" mostrava um elogio e o outro sumia.
+MAX_FALAS_ISOLADA = 2
+# Falas das críticas que ficaram sem subcapítulo ("Outros assuntos"): a
+# contagem dizia "1 crítica" e a fala só aparecia nas reclamações.
+MAX_FALAS_DEMAIS = 2
 _MAX_DEMAIS = 8
 
 _ORDEM_DA_FAIXA = {rel.PADRAO: 0, rel.SINAL: 1, rel.MENCAO_ISOLADA: 2}
@@ -194,6 +200,7 @@ class _Trechos:
             "unidade": ocorrencia.unidade or None,
             "capitulo": capitulo,
             "subcapitulo": subcapitulo,
+            "voz": quadrante_do_trecho(ocorrencia.trecho, ocorrencia.leitura),
         }
         self.por_chave[ocorrencia.chave] = identificador
         return identificador
@@ -441,6 +448,7 @@ def _capitulo(
         "falas": [],
         "subcapitulos": [],
         "demais": None,
+        "demais_falas": [],
         "hipotese": None,
         "recomendacao": None,
         "acompanhar": None,
@@ -459,7 +467,13 @@ def _capitulo(
     subcapitulo_do_grupo: Dict[str, Tuple[str, str]] = {}
     if isolada:
         documento["texto"] = ""
-        escolhida = _escolher(candidatas, 1, evitar=trechos.citadas) or _escolher(ocorrencias, 1, evitar=trechos.citadas)
+        base = candidatas or ocorrencias
+        criticas = _escolher([o for o in base if o.critica], 1, evitar=trechos.citadas)
+        escolhida = (criticas + _escolher(
+            base, MAX_FALAS_ISOLADA, excluir={o.respondente for o in criticas}, evitar=trechos.citadas,
+        ))[:MAX_FALAS_ISOLADA]
+        if not escolhida:
+            escolhida = _escolher(ocorrencias, 1, evitar=trechos.citadas)
         documento["falas"] = [trechos.id_de(o, cid, None) for o in escolhida]
         trechos.citadas.update(o.chave for o in escolhida)
     else:
@@ -503,6 +517,12 @@ def _capitulo(
         documento["demais"] = _demais(
             grupos.get(sobra), OUTROS_ASSUNTOS_DE_OUTROS if fonte.tipo == "outros" else OUTROS_ASSUNTOS
         )
+        # A crítica que não virou subcapítulo leva a fala junto da linha.
+        falas_da_sobra = _escolher(
+            [o for o in ocorrencias if o.grupo == sobra and o.critica], MAX_FALAS_DEMAIS, evitar=trechos.citadas
+        )
+        documento["demais_falas"] = [trechos.id_de(o, cid, None) for o in falas_da_sobra]
+        trechos.citadas.update(o.chave for o in falas_da_sobra)
     documento["candidatas"] = [
         trechos.id_de(o, cid, subcapitulo_do_grupo.get(o.grupo, (None,))[0]) for o in candidatas
     ]
@@ -671,52 +691,256 @@ def _montar_reclamacoes(
 # Demais partes
 # ---------------------------------------------------------------------------
 
-_DESCRICAO_VINCULO = "Os elogios mais fortes do projeto, somando o que foi dito e o tom de voz."
-_DESCRICAO_RISCO = (
-    "Relatos negativos ditos com menos energia na voz que a maioria do projeto: risco de abandono silencioso."
-)
+# ---------------------------------------------------------------------------
+# Matriz de Destaques: o que a voz acrescenta ao texto, por tema
+# ---------------------------------------------------------------------------
+#
+# Cada linha é um áudio num tema: os trechos dele naquele capítulo, com a nota
+# do texto e a voz (valência e ativação diante das réguas do projeto, as
+# mesmas da voz por tema). O texto diz se é elogio ou crítica; a voz, como foi
+# dito. São quatro grupos, um por quadrante:
+#
+#                 voz mais positiva / mais carregada    voz mais negativa / sem energia
+#   elogio        Elogios ditos com entusiasmo          Elogios ditos sem entusiasmo
+#   crítica       Críticas ditas com força              Críticas ditas com resignação
+#
+# Na versão anterior a Matriz era por áudio, com o índice combinado (metade
+# texto, metade voz) em terços do projeto: um elogio de texto +1,00 com voz
+# neutra entrava entre "os mais positivos", a crítica com a voz mais negativa
+# da unidade não entrava em grupo nenhum e a linha listava quatro temas sem
+# dizer qual levou a emoção (validação com a Smart Fit, dez/2026).
+
+ENCANTAMENTO = "encantamento"
+FORCA = "forca"
+RESIGNACAO = "resignacao"
+SEM_ENTUSIASMO = "sem_entusiasmo"
+CHAVES_DA_MATRIZ = (ENCANTAMENTO, FORCA, RESIGNACAO, SEM_ENTUSIASMO)
+
+GRUPOS_DA_MATRIZ = {
+    ENCANTAMENTO: (
+        "Elogios ditos com entusiasmo",
+        "Elogios em que o tom de voz foi mais positivo que o habitual do projeto: o que encanta, dito com emoção.",
+    ),
+    FORCA: (
+        "Críticas ditas com força",
+        "Críticas ditas com a voz mais carregada que o habitual do projeto, com tom mais negativo ou mais "
+        "energia: risco de detração ativa.",
+    ),
+    RESIGNACAO: (
+        "Críticas ditas com resignação",
+        "Críticas ditas com menos energia na voz que o habitual do projeto: risco de abandono silencioso.",
+    ),
+    SEM_ENTUSIASMO: (
+        "Elogios ditos sem entusiasmo",
+        "Elogios no texto com o tom de voz mais negativo que o habitual do projeto: elogio protocolar, "
+        "a investigar como insatisfação não dita.",
+    ),
+}
+
+# Como a fala foi dita, na etiqueta ao lado de cada fala dos capítulos.
+ETIQUETAS_DE_VOZ = {
+    ENCANTAMENTO: "dito com entusiasmo",
+    FORCA: "dito com força",
+    RESIGNACAO: "dito com resignação",
+    SEM_ENTUSIASMO: "dito sem entusiasmo",
+}
+
+# Trecho com menos voz que isto (segundos de VAD com valência) não entra:
+# a leitura de meio segundo de fala é ruído.
+MIN_SEGUNDOS_DE_VOZ = 1.0
+MAX_LINHAS_DA_MATRIZ = 15
+_MAX_FRASE_DA_MATRIZ = 180
 
 
-def _grupo_da_matriz(chave: str, titulo: str, descricao: str, grupo: Optional[rel.GrupoMatriz],
-                     com_unidade: bool, preservar: Sequence[str]) -> dict:
-    linhas = []
-    total = grupo.total if grupo is not None else 0
-    for linha in (grupo.linhas if grupo is not None else ()):
-        linhas.append({
-            "alias": linha.alias,
-            "unidade": (linha.unidade or None) if com_unidade else None,
-            "temas": "; ".join(linha.temas) or "—",
-            # A frase é a paráfrase da classificação; no grupo de crítica, sem nomes.
-            "frase": mascara.mascarar_fala(linha.frase, preservar, nomes=chave == "risco") or "—",
-        })
-    voz = None
-    if grupo is not None and grupo.voz_media is not None and total:
-        voz = (
-            "Tom de voz no grupo: {} de {} com tom mais positivo que a média do projeto e {} com tom "
-            "mais negativo.".format(grupo.voz_acima, total, grupo.voz_abaixo)
-        )
+def quadrante(texto: Optional[float], voz: Optional[float], ativacao: Optional[float]) -> Optional[str]:
+    """O grupo da Matriz de uma leitura (texto, voz, ativação), ou None quando a voz não acrescenta nada.
+
+    Os limiares são os da voz por tema: texto a partir de ±0,2, valência a
+    partir de ±0,15 (já ÷ 2) e ativação a partir de ±0,3. Na crítica, pouca
+    energia pesa mais que o tom: crítica sem energia é resignação, mesmo com
+    o tom negativo.
+    """
+    if texto is None or voz is None:
+        return None
+    if texto >= rel.LIMIAR_TEXTO:
+        if voz >= rel.LIMIAR_VALENCIA:
+            return ENCANTAMENTO
+        if voz <= -rel.LIMIAR_VALENCIA:
+            return SEM_ENTUSIASMO
+        return None
+    if texto <= -rel.LIMIAR_TEXTO:
+        if ativacao is not None and ativacao <= -rel.LIMIAR_ATIVACAO:
+            return RESIGNACAO
+        if voz <= -rel.LIMIAR_VALENCIA or (ativacao is not None and ativacao >= rel.LIMIAR_ATIVACAO):
+            return FORCA
+    return None
+
+
+def _texto_do_trecho(trecho: rel.Trecho) -> Optional[float]:
+    """A nota do texto; sem ela (áudio antigo), o sinal da polaridade da menção."""
+    if trecho.nota_texto is not None:
+        return trecho.nota_texto
+    return {"positiva": 1.0, "negativa": -1.0}.get(trecho.polaridade)
+
+
+def _com_voz(leitura: rel.LeituraTrecho) -> bool:
+    return leitura.voz is not None and leitura.peso >= MIN_SEGUNDOS_DE_VOZ
+
+
+def quadrante_do_trecho(trecho: rel.Trecho, leitura: rel.LeituraTrecho) -> Optional[str]:
+    """O grupo da Matriz de uma fala sozinha: é a etiqueta de voz dela no capítulo."""
+    if not _com_voz(leitura):
+        return None
+    return quadrante(_texto_do_trecho(trecho), leitura.voz, leitura.ativacao)
+
+
+def _media(pares: Sequence[Tuple[float, float]]) -> Optional[float]:
+    peso = sum(p for _, p in pares)
+    return sum(v * p for v, p in pares) / peso if peso else None
+
+
+def _intensidade(chave: str, voz: float, ativacao: Optional[float]) -> float:
+    """O quanto a linha passa do limiar do seu grupo, para ordenar do mais forte ao mais fraco."""
+    if chave == ENCANTAMENTO:
+        return voz / rel.LIMIAR_VALENCIA
+    if chave == SEM_ENTUSIASMO:
+        return -voz / rel.LIMIAR_VALENCIA
+    if chave == RESIGNACAO:
+        return -(ativacao or 0.0) / rel.LIMIAR_ATIVACAO
+    return max(-voz / rel.LIMIAR_VALENCIA, (ativacao or 0.0) / rel.LIMIAR_ATIVACAO)
+
+
+def _tema_da_linha(capitulo: "_Capitulo", ocorrencia: _Ocorrencia) -> str:
+    if capitulo.fonte.tipo == "outros":
+        detalhe = _inicial_maiuscula(ocorrencia.detalhe) if ocorrencia.detalhe else ""
+        return "{} (fora da taxonomia)".format(detalhe) if detalhe else TITULO_OUTROS
+    return capitulo.documento["tema"]
+
+
+def _linhas_da_matriz(capitulos: Sequence["_Capitulo"], trechos: _Trechos) -> Dict[str, List[dict]]:
+    """As linhas de cada grupo: um áudio num tema, com a fala que mais mostra o grupo."""
+    grupos: Dict[str, List[Tuple[float, dict]]] = {chave: [] for chave in CHAVES_DA_MATRIZ}
+    for capitulo in capitulos:
+        por_audio: Dict[int, List[_Ocorrencia]] = {}
+        for ocorrencia in capitulo.ocorrencias:
+            if _com_voz(ocorrencia.leitura):
+                por_audio.setdefault(ocorrencia.trecho.audio_id, []).append(ocorrencia)
+        for audio_id, ocorrencias in sorted(por_audio.items()):
+            # Elogio e crítica do mesmo áudio no mesmo tema (menção mista) se leem separados.
+            for sinal in (1, -1):
+                do_sinal = [
+                    o for o in ocorrencias
+                    if _texto_do_trecho(o.trecho) is not None and sinal * _texto_do_trecho(o.trecho) >= rel.LIMIAR_TEXTO
+                ]
+                if not do_sinal:
+                    continue
+                texto = _media([(_texto_do_trecho(o.trecho), o.leitura.peso) for o in do_sinal])
+                voz = _media([(o.leitura.voz, o.leitura.peso) for o in do_sinal])
+                com_ativacao = [(o.leitura.ativacao, o.leitura.peso) for o in do_sinal if o.leitura.ativacao is not None]
+                ativacao = _media(com_ativacao) if com_ativacao else None
+                chave = quadrante(texto, voz, ativacao)
+                if chave is None:
+                    continue
+                melhor = max(
+                    do_sinal,
+                    key=lambda o: (_intensidade(chave, o.leitura.voz, o.leitura.ativacao), -o.trecho.linha),
+                )
+                sid = capitulo.subcapitulo_do_grupo.get(melhor.grupo, (None,))[0]
+                identificador = trechos.id_de(melhor, capitulo.documento["id"], sid)
+                frase = trechos.documento[identificador]["texto"]
+                if len(frase) > _MAX_FRASE_DA_MATRIZ:
+                    frase = frase[:_MAX_FRASE_DA_MATRIZ].rsplit(" ", 1)[0] + "…"
+                grupos[chave].append((_intensidade(chave, voz, ativacao), {
+                    "alias": melhor.trecho.alias,
+                    "unidade": melhor.unidade or None,
+                    "temas": _tema_da_linha(capitulo, melhor),
+                    "capitulo": capitulo.documento["id"],
+                    "frase": frase,
+                    "fala": identificador,
+                    "texto": round(texto, 2),
+                    "voz": round(voz, 2),
+                    "ativacao": round(ativacao, 2) if ativacao is not None else None,
+                }))
     return {
-        "chave": chave,
-        "titulo": titulo,
-        "descricao": descricao,
-        "linhas": linhas,
-        "fora_da_tabela": max(0, total - len(linhas)),
-        "voz_no_grupo": voz,
-        "perfil": "",
-        "acao": "",
+        chave: [linha for _, linha in sorted(linhas, key=lambda item: (-item[0], item[1]["alias"], item[1]["temas"]))]
+        for chave, linhas in grupos.items()
     }
 
 
-def _matriz(agregacao: rel.Agregacao, preservar: Sequence[str]) -> dict:
-    matriz = agregacao.matriz
-    if not matriz.avaliavel:
+def _matriz(agregacao: rel.Agregacao, capitulos: Sequence["_Capitulo"], trechos: _Trechos) -> dict:
+    """A Matriz de Destaques do corpo: quatro grupos, por áudio e tema.
+
+    Só com a régua de voz do projeto (10 ou mais áudios com voz e texto, a
+    mesma condição de antes). Sem dado de ativação no projeto, o grupo da
+    resignação some, e a força fica só no tom.
+    """
+    if not agregacao.matriz.avaliavel or agregacao.reguas.valencia is None:
         return {"avaliavel": False, "grupos": []}
-    grupos = [_grupo_da_matriz("vinculo", rel.VINCULO, _DESCRICAO_VINCULO, matriz.vinculo,
-                               agregacao.por_unidade, preservar)]
-    if matriz.corte_ativacao is not None:
-        grupos.append(_grupo_da_matriz("risco", rel.RISCO, _DESCRICAO_RISCO, matriz.risco,
-                                       agregacao.por_unidade, preservar))
-    return {"avaliavel": True, "grupos": grupos}
+    linhas = _linhas_da_matriz(capitulos, trechos)
+    com_unidade = agregacao.por_unidade
+    grupos = []
+    for chave in CHAVES_DA_MATRIZ:
+        if chave == RESIGNACAO and agregacao.reguas.ativacao is None:
+            continue
+        titulo, descricao = GRUPOS_DA_MATRIZ[chave]
+        todas = linhas[chave]
+        mostradas = todas[:MAX_LINHAS_DA_MATRIZ]
+        for linha in mostradas:
+            if not com_unidade:
+                linha["unidade"] = None
+        grupos.append({
+            "chave": chave,
+            "titulo": titulo,
+            "descricao": descricao,
+            "linhas": mostradas,
+            "total": len(todas),
+            "fora_da_tabela": len(todas) - len(mostradas),
+            "voz_no_grupo": None,
+            "perfil": "",
+            "acao": "",
+        })
+    return {"avaliavel": True, "por_tema": True, "grupos": grupos}
+
+
+def matriz_numeros_markdown(documento: dict) -> str:
+    """A Matriz com os números de cada linha, para o Anexo técnico."""
+    matriz = documento.get("matriz") or {}
+    if not matriz.get("avaliavel"):
+        return "Matriz não avaliável: o projeto não tem a régua de voz (menos de {} áudios com voz e texto).".format(
+            rel.MIN_AUDIOS_MATRIZ
+        )
+    partes = [
+        "Cada linha é um áudio num tema: a média dos trechos dele no capítulo, ponderada pela duração. Texto: "
+        "elogio a partir de +0,2, crítica até -0,2. Voz: o z da valência em relação ao projeto, ÷ 2 e limitado "
+        "a ±1; mais positiva a partir de +0,15, mais negativa até -0,15. Ativação: o z da ativação; mais energia "
+        "a partir de +0,3, menos até -0,3. Trechos com menos de {:.0f} s de voz ficam fora.".format(MIN_SEGUNDOS_DE_VOZ)
+    ]
+    for grupo in matriz.get("grupos", []):
+        partes.append("**{}** — {} ({} no recorte)".format(
+            grupo["titulo"], grupo["descricao"], rel._plural(grupo.get("total", len(grupo["linhas"])), "linha", "linhas")
+        ))
+        if grupo["linhas"]:
+            partes.append(rel._tabela(
+                ["Áudio", "Unidade", "Tema", "Texto", "Voz", "Ativação"],
+                (
+                    [l["alias"], l.get("unidade") or "—", l["temas"], rel._decimal(l["texto"]),
+                     rel._decimal(l["voz"]), rel._decimal(l["ativacao"]) if l.get("ativacao") is not None else "—"]
+                    for l in grupo["linhas"]
+                ),
+            ))
+    return "\n\n".join(partes)
+
+
+def limitacao_da_matriz(documento: dict) -> str:
+    matriz = documento.get("matriz") or {}
+    if not matriz.get("avaliavel"):
+        return "Matriz não avaliável: menos de {} áudios com voz e texto no projeto.".format(rel.MIN_AUDIOS_MATRIZ)
+    return (
+        "Matriz: por áudio e tema, com as réguas de voz do projeto inteiro; a tabela mostra até {} linhas por "
+        "grupo. É leitura de casos para ouvir, e não estatística: cada linha é um respondente.".format(
+            MAX_LINHAS_DA_MATRIZ
+        )
+    )
 
 
 def notas_metodologicas(agregacao: rel.Agregacao) -> List[str]:
@@ -778,6 +1002,7 @@ def montar_relatorio(
         for numero, fonte in enumerate(_fontes(agregacao, taxonomia), 1)
     ]
     reclamacoes = _montar_reclamacoes(capitulos, agregacao, trechos)
+    matriz = _matriz(agregacao, capitulos, trechos)
     termometro = agregacao.termometro
     alertas = taxonomia.alertas
     documento = {
@@ -825,7 +1050,7 @@ def montar_relatorio(
         "capitulos": [c.documento for c in capitulos],
         "trechos": trechos.documento,
         "transversais": [],
-        "matriz": _matriz(agregacao, cabecalho.preservar),
+        "matriz": matriz,
         "reclamacoes": reclamacoes,
         "notas": notas_metodologicas(agregacao),
         "anexo": {"arquivo": cabecalho.arquivo_do_anexo},
@@ -919,6 +1144,7 @@ def markdown_do_relatorio(documento: dict) -> str:
             "Sem menção nesta amostra: {}. Numa coleta aberta, a ausência de menções não indica que o tema "
             "seja irrelevante.".format(", ".join(documento["sem_mencao"]))
         )
+    partes.extend(_matriz_md(documento))
 
     for cap in documento["capitulos"]:
         partes.append("## {}. {}".format(cap["numero"], cap["tema"]))
@@ -957,6 +1183,7 @@ def markdown_do_relatorio(documento: dict) -> str:
             partes.extend(_falas_md(trechos, extras))
         if cap.get("demais"):
             partes.append(cap["demais"])
+        partes.extend(_falas_md(trechos, cap.get("demais_falas")))
         if cap.get("hipotese"):
             h = cap["hipotese"]
             partes.append("**Hipótese:** {} *Como validar:* {}".format(h["texto"], h["como_validar"]))
@@ -975,26 +1202,6 @@ def markdown_do_relatorio(documento: dict) -> str:
         partes.append("\n".join(
             "- {} *Como validar:* {}".format(t["texto"], t["como_validar"]) for t in documento["transversais"]
         ))
-
-    matriz = documento.get("matriz") or {}
-    if matriz.get("avaliavel"):
-        partes.append("## Matriz de Destaques")
-        for grupo in matriz.get("grupos", []):
-            partes.append("**{}** — {}".format(grupo["titulo"], grupo["descricao"]))
-            if grupo["linhas"]:
-                partes.append(rel._tabela(
-                    ["Áudio", "Unidade", "Temas", "Em uma frase"],
-                    ([l["alias"], l.get("unidade") or "—", l["temas"], l["frase"]] for l in grupo["linhas"]),
-                ))
-            else:
-                partes.append("Nenhum áudio do recorte neste grupo.")
-            if grupo.get("fora_da_tabela"):
-                partes.append("Mais {} no grupo, fora da tabela.".format(
-                    rel._plural(grupo["fora_da_tabela"], "áudio", "áudios")
-                ))
-            for chave, rotulo in (("voz_no_grupo", ""), ("perfil", "*Perfil:* "), ("acao", "*Ação:* ")):
-                if grupo.get(chave):
-                    partes.append(rotulo + grupo[chave])
 
     reclamacoes = documento.get("reclamacoes") or {}
     if reclamacoes.get("itens") or reclamacoes.get("isoladas"):
@@ -1030,6 +1237,44 @@ def markdown_do_relatorio(documento: dict) -> str:
         partes.append("## Notas metodológicas")
         partes.append("\n".join("- " + nota for nota in documento["notas"]))
     return "\n\n".join(p for p in partes if p) + "\n"
+
+
+def _matriz_md(documento: dict) -> List[str]:
+    """A Matriz de Destaques em markdown, logo depois da visão geral."""
+    matriz = documento.get("matriz") or {}
+    if not matriz.get("avaliavel"):
+        return []
+    por_tema = bool(matriz.get("por_tema"))
+    partes = ["## Matriz de Destaques"]
+    if por_tema:
+        partes.append(
+            "O que a voz acrescenta ao que foi dito: o texto diz se é elogio ou crítica; o tom e a energia da "
+            "voz, comparados com o habitual do projeto, dizem como foi dito. Cada linha é um respondente num tema."
+        )
+    for grupo in matriz.get("grupos", []):
+        partes.append("**{}** — {}".format(grupo["titulo"], grupo["descricao"]))
+        if grupo["linhas"]:
+            if por_tema:
+                partes.append(rel._tabela(
+                    ["Áudio", "Unidade", "Tema", "O que disse"],
+                    ([l["alias"], l.get("unidade") or "—", l["temas"], "“{}”".format(l["frase"])] for l in grupo["linhas"]),
+                ))
+            else:
+                partes.append(rel._tabela(
+                    ["Áudio", "Unidade", "Temas", "Em uma frase"],
+                    ([l["alias"], l.get("unidade") or "—", l["temas"], l["frase"]] for l in grupo["linhas"]),
+                ))
+        else:
+            partes.append("Nenhum respondente do recorte neste grupo.")
+        if grupo.get("fora_da_tabela"):
+            partes.append("Mais {} no grupo, fora da tabela.".format(
+                rel._plural(grupo["fora_da_tabela"], "linha", "linhas") if por_tema
+                else rel._plural(grupo["fora_da_tabela"], "áudio", "áudios")
+            ))
+        for chave, rotulo in (("voz_no_grupo", ""), ("perfil", "*Perfil:* "), ("acao", "*Ação:* ")):
+            if grupo.get(chave):
+                partes.append(rotulo + grupo[chave])
+    return partes
 
 
 def _numero_do_sub(documento: dict, sid: str) -> str:
