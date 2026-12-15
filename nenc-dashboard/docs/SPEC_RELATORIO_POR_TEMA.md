@@ -71,8 +71,9 @@ Vale para o relatório de projetos com tag aberta (§2, item 25). O de projetos 
 3. **Alertas críticos** (código, só quando houver), como em `alertas_markdown`.
 4. **Resumo Executivo** (IA, na síntese), com a **leitura do Termômetro** (IA) e o **Como ler** curto (código, §3.7).
 5. **Visão geral dos temas** (código): uma barra horizontal por tema citado, com o número de respondentes dividido em elogios, críticas, mistas e neutras. Os temas sem menção entram numa linha: "Sem menção nesta amostra: A, B, C. Numa coleta aberta, a ausência de menções não indica que o tema seja irrelevante."
+5a. **Matriz de Destaques** (§17.4), sem número, logo depois da visão geral.
 6. **Capítulos 1 a n** (§3.2), ordenados do mais citado ao menos citado, com "Outros" por último.
-7. **Leituras transversais** e **Matriz de Destaques** (§3.5).
+7. **Leituras transversais** (§3.5).
 8. **Reclamações e feedbacks negativos** (§3.6).
 9. **Notas metodológicas** (código, meia página): o que significam faixa, respondente e Δ, com remissão ao Anexo técnico.
 
@@ -465,3 +466,63 @@ A Fase 1 não depende de nenhuma outra. As Fases 2 e 4 dependem da 1. A Fase 3 d
 - Alerta crítico em tempo real, como em [Unidades §10](SPEC_UNIDADES_E_TAGS.md).
 - PPTX e gráficos interativos.
 - O Termômetro do tema (da branch `feat/resumo-por-tema`).
+
+## 17. Calibragem com a Smart Fit (dez/2026)
+
+Retorno da Smart Fit sobre os relatórios de 10/12/2026, lido no da unidade Bela Vista II (3 respondentes). Cada ponto, o que o causava e o que mudou.
+
+### 17.1 Feedback cortado em frases
+
+**Causa.** A linha que a IA classifica era o segmento do Whisper, que às vezes junta dois assuntos ("a qualidade dos aparelhos, a recepção também do gerente"), e a regra "a mesma fala pode entrar em mais de uma linha" não pedia que entrasse.
+
+**Mudou.** `linhas_da_transcricao` corta o segmento em frases (`frases_do_segmento`: ponto, exclamação, interrogação, ponto e vírgula ou reticências; frase com menos de 4 palavras se junta à vizinha). As frases ficam com o `segmento_idx` do segmento e o tempo repartido pelo tamanho do texto; a voz e a nota do texto continuam as do segmento. Segmento sem início e fim não é cortado. O prompt da tag aberta pede para classificar frase a frase, com a frase em todas as linhas de que ela trata. A contagem segue por respondente.
+
+### 17.2 "Avaliação geral" e Outros
+
+**Causa.** "Avaliação geral da academia" chegou a 32 respondentes, e o capítulo Outros a 48/101, o segundo maior. A regra só dizia que o que não cabe em nenhuma linha vai para Outros, e o elogio geral que citava a recepção ficava inteiro lá.
+
+**Mudou.** O prompt diz que Outros é só para o que nenhuma linha cobre e que a frase que cita, mesmo de passagem, algo que uma linha cobre vai para essa linha. A avaliação geral sem assunto da taxonomia continua em Outros, com o subtema já usado no projeto. `VERSAO_CLASSIFICACAO_TAGS` passou a "3": a próxima Análise Geral reclassifica todos os áudios dos projetos com tag aberta. A divisão em frases muda a chave de todos os áudios, então os projetos sem tags também são reclassificados. Fica para a cliente decidir se "Avaliação geral" vira tag da taxonomia (§11).
+
+**A crítica que não aparecia.** Subtema de Outros sem subcapítulo (menos de 3 respondentes no projeto) ficava só na linha "Outros assuntos", sem fala, e a crítica aparecia só nas reclamações. Agora `demais_falas` traz a fala de cada crítica da linha, até duas, em Outros e nas tags. O capítulo de menção isolada mostra até duas falas (`MAX_FALAS_ISOLADA`), de respondentes diferentes, a crítica primeiro: "2 elogios" mostrava um elogio só.
+
+### 17.3 Capa: "Temas mais citados"
+
+**Causa.** Os 3 primeiros temas da taxonomia por respondentes, sem Outros. Com 3 respondentes, o Aplicativo empatou em 1/3 e saiu pela ordem dos capítulos, e Outros, com 2/3, sumia.
+
+**Mudou.** Quem empata com o terceiro entra junto, até 5; passou disso, uma linha "Também com n/N: …". Outros aparece numa linha à parte, marcada "fora da taxonomia validada", e o critério vai escrito embaixo.
+
+### 17.4 Matriz de Destaques por tema
+
+**Causa.** Por áudio, com o índice combinado (metade texto, metade voz) em terços do projeto. Na rede, 17 dos 32 áudios de "os mais positivos" estavam lá pelo texto, com a voz no habitual. Não havia grupo para a crítica dita com irritação: o Áudio 052, a crítica de voz mais negativa da Bela Vista II (voz −0,39), não entrava em grupo nenhum, por ter texto −0,18 no áudio inteiro. E a linha do Áudio 061 listava quatro temas sem dizer qual levou a emoção.
+
+**Mudou.** A Matriz é por fala, com as réguas de voz do projeto (as da voz por tema): cada fala classificada é lida sozinha, e o grupo dela é o mesmo da etiqueta que ela leva no capítulo. O texto diz se é elogio (a partir de +0,2) ou crítica (até −0,2); a voz diz como foi dito. Quatro grupos (`quadrante`):
+
+| | voz mais positiva ou mais carregada | voz mais negativa ou sem energia |
+|---|---|---|
+| **Elogio** | Elogios ditos com entusiasmo: valência a partir de +0,15 | Elogios ditos sem entusiasmo: valência até −0,15 |
+| **Crítica** | Críticas ditas com força: valência até −0,15 ou ativação a partir de +0,3 | Críticas ditas com resignação: ativação até −0,3 |
+
+- Na crítica, pouca energia pesa mais que o tom: crítica sem energia é resignação.
+- Trecho com menos de 1 s de voz fica fora.
+- Por áudio, tema e grupo entra a fala mais forte. A mesma fala classificada em dois temas é uma linha só, com os dois temas. O mesmo respondente pode aparecer em dois grupos quando disse uma parte com força e outra com resignação.
+- Na primeira geração da Bela Vista II (14/12/2026), a Matriz fazia a média dos trechos do áudio no tema: o Áudio 052 saía como resignação em Lotação, a fala dele no capítulo levava "dito com força", o Resumo dizia que não houve crítica dita com força, e a mesma fala aparecia em duas linhas. Com a leitura por fala, a Matriz, as etiquetas e o Resumo contam a mesma história.
+- Cada linha traz o áudio, a unidade (com mais de uma no recorte), o tema com link para o capítulo e a fala, até 15 por grupo, da mais forte para a mais fraca.
+- Avaliável com a régua de voz do projeto (a mesma condição de antes: 10 ou mais áudios com índice). Sem dado de ativação, o grupo da resignação some.
+- A seção vem logo depois da visão geral, sem número, com um quadro 2 × 2 com a contagem de cada grupo e links para as tabelas. As leituras transversais ficam sozinhas na seção n+1.
+- A IA escreve *perfil* e *ação* de cada grupo com respondente, e o Resumo Executivo cita o tema das críticas ditas com força ou com resignação.
+- O Anexo técnico traz os números de cada linha (texto, voz, ativação) em "Matriz de Destaques — números", no lugar da Matriz por áudio.
+- Cada fala dos capítulos leva a etiqueta do seu grupo quando a voz acrescenta algo: "dito com entusiasmo", "dito com força", "dito com resignação" ou "dito sem entusiasmo".
+
+É leitura de casos para ouvir, e não estatística: cada linha é um respondente, e a voz de um trecho curto é ruidosa. Os limiares são os da voz por tema e ficam para calibrar com a cliente.
+
+**Compatibilidade.** O documento salvo antes disso tem a Matriz por áudio (`vinculo`, `risco`, sem `por_tema`); o template a desenha como antes, agora também depois da visão geral. O relatório v2 (taxonomia sem tags) segue com a Matriz por áudio.
+
+### 17.5 Revisão do relatório de 14/12/2026
+
+Comparação do relatório da Bela Vista II de 14/12 com o de 26/11, ponto a ponto. O que ainda não estava certo e o que mudou:
+
+- **Mesma frase em dois temas.** A frase do Áudio 052 (00:08) sobre o mau uso saiu em Lotação e em "Mau uso da academia": a regra "a frase entra em todas as linhas de que trata" levou a IA a repetir uma queixa só. O prompt agora separa os casos: a frase com dois assuntos diferentes entra nas duas linhas; a com um assunto só, numa linha só. `VERSAO_CLASSIFICACAO_TAGS` passou a "4" e a próxima Análise Geral reclassifica de novo. O Áudio 061 em quatro temas, cada um com a sua frase, é o corte pedido, e não defeito.
+- **Linha "Outros assuntos" com uma fala só.** Em 26/11 aparecia o elogio e sumia a crítica; em 14/12, o contrário. Agora cada subtema da linha leva uma fala (`_falas_da_sobra`), até 3, os com crítica primeiro e, dentro do subtema, a crítica antes do elogio.
+- **Matriz contra a etiqueta da fala.** Resolvido na §17.4 (leitura por fala); o relatório de 14/12 foi gerado antes.
+- **Contagem do quadro.** "3 elogios" eram 2 respondentes, com o Áudio 061 em dois temas. O quadro conta respondentes distintos e, quando há mais falas que pessoas, diz "em n falas". A mensagem da síntese avisa a IA de que cada linha é uma fala, e não um respondente.
+

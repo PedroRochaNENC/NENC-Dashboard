@@ -10,7 +10,7 @@
 {% macro fala(trecho, mostrar_tag=true) -%}
 <blockquote class="fala fala--{{ trecho.polaridade }}">
   <p>“{{ trecho.texto }}”</p>
-  <footer>{{ trecho.alias }} · {{ trecho.tempo }}{% if trecho.nota is not none %} · texto {{ trecho.nota|nota }}{% endif %}{% if mostrar_tag %} · <span class="tag">{{ trecho.polaridade|rotulo_polaridade }}</span>{% endif %}</footer>
+  <footer>{{ trecho.alias }} · {{ trecho.tempo }}{% if trecho.nota is not none %} · texto {{ trecho.nota|nota }}{% endif %}{% if mostrar_tag %} · <span class="tag">{{ trecho.polaridade|rotulo_polaridade }}</span>{% endif %}{% if trecho.voz %} · <span class="tag-voz tag-voz--{{ trecho.voz }}">{{ trecho.voz|etiqueta_voz }}</span>{% endif %}</footer>
 </blockquote>
 {%- endmacro %}
 

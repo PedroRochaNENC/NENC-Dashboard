@@ -59,6 +59,9 @@ body { margin: 0; }
 .capa .destaques .rotulo { display: block; margin: 0 0 2mm; font-size: 7.5pt; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: #6B6963; }
 .capa .destaque { display: grid; grid-template-columns: 52mm 24mm 1fr; align-items: center; padding: 1.4mm 0; border-bottom: 0.2mm solid #E1E0D9; font-size: 9pt; }
 .capa .destaque strong { font-weight: 500; }
+.capa .destaque--fora { color: #6B6963; }
+.capa .destaque--fora span:last-child { font-size: 7.5pt; font-style: italic; }
+.capa .destaques .criterio { margin: 1.6mm 0 0; font-size: 7.5pt; color: #6B6963; }
 .capa .sobre { font-size: 9pt; color: #52514E; max-width: 130mm; }
 .capa .sobre .rotulo { display: block; margin: 0 0 1.2mm; font-size: 7.5pt; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: #6B6963; }
 .capa .rodape-capa { position: absolute; left: 30mm; right: 22mm; bottom: 14mm; font-size: 7.8pt; color: #6B6963; border-top: 0.2mm solid #E1E0D9; padding-top: 2.4mm; }
@@ -78,6 +81,8 @@ body { margin: 0; }
 /* ---------- Quebras e marcadores ---------- */
 
 .relatorio h1.secao { string-set: capitulo content(); bookmark-level: 1; bookmark-label: content(); }
+/* A Matriz vem antes dos capítulos e leva o próprio nome no cabeçalho e no marcador do PDF. */
+.relatorio .matriz-secao > h2.secao { string-set: capitulo content(); bookmark-level: 1; bookmark-label: content(); }
 .relatorio h2.secao { bookmark-level: 2; bookmark-label: content(); }
 .relatorio .cap-cabecalho h1 { string-set: capitulo content(); bookmark-level: 1; bookmark-label: content(); }
 .relatorio .sub h2 { bookmark-level: 2; bookmark-label: content(); }

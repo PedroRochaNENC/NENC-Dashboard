@@ -257,6 +257,16 @@ class ConteudoRepetidoTests(unittest.TestCase):
         self.assertEqual(agregacao.termometro.respondentes, 2)
         self.assertEqual([a.audio_id for a in matriz.call_args.args[2]], [1, 3])
 
+    def test_the_report_by_theme_brings_its_own_matriz_to_the_annex(self):
+        audios = [_arquivo("a", _audio(1, _tema(MAQUINA))), _arquivo("b", _audio(2, _tema(MAQUINA)))]
+        texto = rel.apendice_markdown(
+            _agregar(audios, tipo=ENTREVISTA_QUALITATIVA), None, None,
+            matriz=("Tabela da Matriz por tema.", "Matriz: por áudio e tema."),
+        )
+        self.assertIn("#### Matriz de Destaques — números\n\nTabela da Matriz por tema.", texto)
+        self.assertIn("- Matriz: por áudio e tema.", texto)
+        self.assertNotIn("terços sobre", texto)
+
     def test_the_limitations_list_the_joined_audios_by_alias(self):
         audios = [
             _arquivo("a", _audio(1, _tema(MAQUINA))),

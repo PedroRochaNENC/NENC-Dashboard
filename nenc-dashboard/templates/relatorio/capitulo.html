@@ -50,6 +50,7 @@
     </div>
     {% endfor %}
     {% if cap.demais %}<p class="sem-mencao">{{ cap.demais }}</p>{% endif %}
+    {% if cap.demais_falas %}{{ falas(cap.demais_falas, trechos) }}{% endif %}
 
     {% set segundo = cap.recomendacao or cap.acompanhar %}
     {% if cap.hipotese or segundo %}

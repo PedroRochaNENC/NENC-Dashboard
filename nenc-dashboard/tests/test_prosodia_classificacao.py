@@ -540,3 +540,58 @@ class ProporTaxonomiaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class FrasesTests(unittest.TestCase):
+    """O segmento do Whisper em frases (calibragem com a Smart Fit, dez/2026)."""
+
+    def test_a_segment_with_two_subjects_becomes_two_lines_of_the_same_segment(self):
+        transcricao = pd.DataFrame({
+            "SpeakerName": ["Respondente"],
+            "Text": ["Comecei ontem e a estrutura é incrível. Os professores ajudam muito no treino!"],
+            "seconds": [10.0],
+            "end_s": [20.0],
+            "segmento_idx": pd.array([3], dtype="Int64"),
+        })
+
+        linhas = linhas_da_transcricao(transcricao)
+
+        self.assertEqual([l.texto for l in linhas], [
+            "Comecei ontem e a estrutura é incrível.", "Os professores ajudam muito no treino!",
+        ])
+        self.assertEqual([l.numero for l in linhas], [1, 2])
+        self.assertEqual({l.segmento_idx for l in linhas}, {3})
+        self.assertEqual(linhas[0].inicio_s, 10.0)
+        self.assertEqual(linhas[1].fim_s, 20.0)
+        self.assertEqual(linhas[0].fim_s, linhas[1].inicio_s)
+        self.assertTrue(10.0 < linhas[1].inicio_s < 20.0)
+
+    def test_short_sentence_joins_its_neighbour(self):
+        from utils.prosodia_temas import frases_do_segmento
+
+        self.assertEqual(frases_do_segmento("Sim. Gostei muito do professor da manhã."),
+                         ["Sim. Gostei muito do professor da manhã."])
+        self.assertEqual(frases_do_segmento("A máquina parou de novo hoje. Que coisa."),
+                         ["A máquina parou de novo hoje. Que coisa."])
+        self.assertEqual(frases_do_segmento("sem pontuação nenhuma aqui"), ["sem pontuação nenhuma aqui"])
+
+    def test_segment_without_end_time_is_not_split(self):
+        transcricao = pd.DataFrame({
+            "SpeakerName": ["Respondente"],
+            "Text": ["A estrutura é incrível demais. Os professores ajudam muito no treino."],
+            "seconds": [10.0],
+        })
+
+        self.assertEqual(len(linhas_da_transcricao(transcricao)), 1)
+
+
+class RegrasDaClassificacaoTests(unittest.TestCase):
+    def test_open_tag_prompt_asks_for_every_line_and_restricts_outros(self):
+        from utils import prosodia_temas as temas
+
+        self.assertEqual(temas.VERSAO_CLASSIFICACAO_TAGS, "4")
+        sistema = temas.SISTEMA_CLASSIFICACAO_TAGS
+        self.assertIn("A frase que trata de dois assuntos diferentes entra nas", sistema)
+        self.assertIn("A frase com um assunto só entra numa linha só", sistema)
+        self.assertIn('"{outros}" é só para o que nenhuma linha da taxonomia cobre', sistema)

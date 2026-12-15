@@ -1074,9 +1074,11 @@ indicar" ou "sugere", um *Como validar* e os ids dos capítulos ("c1"). Sem nenh
 se sustente, devolva a lista vazia.
 - Abertura das reclamações: duas ou três frases sobre o que une as reclamações do \
 ranking, citando capítulos. Sem reclamação, "".
-- Matriz: para cada grupo recebido, *perfil* (uma ou duas frases) e *ação* (uma frase; \
-na leitura exploratória, o que acompanhar nesse grupo). Para o tom de voz do grupo, use \
-só a linha de voz dele.
+- Matriz: para cada grupo com respondente, *perfil* (uma ou duas frases sobre os temas \
+do grupo) e *ação* (uma frase; na leitura exploratória, o que acompanhar nesse grupo). \
+O grupo já diz como a voz soou: não acrescente leitura de voz além da descrição dele. \
+É a parte em que a voz acrescenta ao texto: se houver críticas ditas com força ou com \
+resignação, o Resumo Executivo cita o tema delas.
 - Não use termos técnicos de voz (valência, ativação, "habitual", pitch, loudness). Não \
 cite falas: elas estão nos capítulos. Nunca nomeie pessoas. Achado e hipótese não usam \
 "deve"; não use superlativo sem número; ausência de menção não é achado.

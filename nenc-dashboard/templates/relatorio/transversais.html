@@ -1,0 +1,12 @@
+{#- Leituras transversais (spec §3.5). A Matriz de Destaques fica logo depois da visão geral (matriz.html). -#}
+<section class="fechamento fluxo" id="transversais">
+  <h1 class="secao"><span class="num">{{ secao_transversais.numero }}</span> {{ secao_transversais.titulo }}</h1>
+
+  {% for item in transversais %}
+  <div class="cartao cartao--transversal">
+    <span class="rotulo">Leitura transversal</span>
+    <p>{{ item.texto }}</p>
+    <p class="campo"><strong>Apoia-se nos capítulos</strong> {{ item.capitulos|referencias_de_capitulo(numeros_de_capitulo) }}. <strong>Como validar:</strong> {{ item.como_validar }}</p>
+  </div>
+  {% endfor %}
+</section>

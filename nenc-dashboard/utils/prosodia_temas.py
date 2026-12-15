@@ -260,8 +260,51 @@ class Linha:
         return "[{}]{} {}: {}".format(self.numero, tempo, self.locutor, self.texto)
 
 
+# Corte de um segmento do Whisper em frases: depois de ponto, exclamação,
+# interrogação, ponto e vírgula ou reticências seguidos de espaço. Frase com
+# menos de MIN_PALAVRAS_POR_FRASE palavras se junta à anterior (ou à
+# seguinte, se for a primeira): "Sim. Gostei muito do professor" não vira
+# duas linhas.
+_FIM_DE_FRASE = re.compile(r"(?<=[.!?;…])\s+")
+MIN_PALAVRAS_POR_FRASE = 4
+
+
+def frases_do_segmento(texto: str) -> List[str]:
+    """O texto de um segmento em frases; uma só quando não há o que cortar."""
+    pedacos = [p.strip() for p in _FIM_DE_FRASE.split(texto or "") if p.strip()]
+    frases: List[str] = []
+    for pedaco in pedacos:
+        if frases and len(pedaco.split()) < MIN_PALAVRAS_POR_FRASE:
+            frases[-1] = frases[-1] + " " + pedaco
+        else:
+            frases.append(pedaco)
+    if len(frases) > 1 and len(frases[0].split()) < MIN_PALAVRAS_POR_FRASE:
+        frases[1] = frases[0] + " " + frases[1]
+        frases.pop(0)
+    return frases or ([texto] if texto else [])
+
+
+def _em_frases(texto: str, inicio: Optional[float], fim: Optional[float]):
+    """(texto, início, fim) de cada frase, com o tempo repartido pelo tamanho do texto.
+
+    Sem o início e o fim do segmento, ele fica inteiro: sem tempo, a voz da
+    frase não teria como ser casada.
+    """
+    frases = frases_do_segmento(texto)
+    if len(frases) <= 1 or inicio is None or fim is None or fim <= inicio:
+        return [(texto, inicio, fim)]
+    total = sum(len(f) for f in frases)
+    partes = []
+    comeco = inicio
+    for i, frase in enumerate(frases):
+        final = fim if i == len(frases) - 1 else comeco + (fim - inicio) * len(frase) / total
+        partes.append((frase, round(comeco, 2), round(final, 2)))
+        comeco = final
+    return partes
+
+
 def linhas_da_transcricao(transcricao) -> List[Linha]:
-    """Falas do áudio numeradas de 1 a n, na ordem da transcrição.
+    """Falas do áudio numeradas de 1 a n, na ordem da transcrição, uma por frase.
 
     Recebe o DataFrame de transcrição do loader: SpeakerName, Text e, quando
     houver, seconds, end_s e segmento_idx. O número existe só para a IA citar
@@ -269,6 +312,11 @@ def linhas_da_transcricao(transcricao) -> List[Linha]:
     trecho ser casada depois. Arquivos antigos e de upload manual não têm
     segmento_idx e ficam só com o tempo. Linha sem texto é pausa e fica de
     fora, e várias linhas do mesmo segmento contam uma vez.
+
+    O segmento do Whisper com mais de uma frase vira uma linha por frase
+    (frases_do_segmento), todas com o mesmo segmento_idx: num mesmo recado o
+    respondente passa de um assunto a outro, e a IA classifica cada frase no
+    seu tema. A voz e a nota do texto continuam as do segmento inteiro.
     """
     if transcricao is None or len(transcricao) == 0:
         return []
@@ -288,16 +336,18 @@ def linhas_da_transcricao(transcricao) -> List[Linha]:
         if inicio is None:
             inicio = _numero(registro.get("start_s"))
         fim = _numero(registro.get("end_s"))
-        linhas.append(
-            Linha(
-                numero=len(linhas) + 1,
-                locutor=_limpa(_valor(registro.get("SpeakerName"))) or "?",
-                texto=texto,
-                inicio_s=round(inicio, 2) if inicio is not None else None,
-                fim_s=round(fim, 2) if fim is not None else None,
-                segmento_idx=segmento_idx,
+        locutor = _limpa(_valor(registro.get("SpeakerName"))) or "?"
+        for frase, comeco, final in _em_frases(texto, inicio, fim):
+            linhas.append(
+                Linha(
+                    numero=len(linhas) + 1,
+                    locutor=locutor,
+                    texto=frase,
+                    inicio_s=round(comeco, 2) if comeco is not None else None,
+                    fim_s=round(final, 2) if final is not None else None,
+                    segmento_idx=segmento_idx,
+                )
             )
-        )
     return linhas
 
 
@@ -310,7 +360,11 @@ def linhas_da_transcricao(transcricao) -> List[Linha]:
 # com tag aberta tem prompt próprio e versão própria; a só com subtemas fixos
 # segue com o prompt da v2, e as classificações dela continuam valendo.
 VERSAO_CLASSIFICACAO = "1"
-VERSAO_CLASSIFICACAO_TAGS = "2"
+# 3: transcrição em frases, a fala com dois assuntos nas duas linhas e Outros
+# só para o que nenhuma linha cobre (calibragem com a Smart Fit, dez/2026).
+# 4: a frase com um assunto só vai para uma linha só (na Bela Vista II, a
+# mesma queixa de mau uso saiu em Lotação e em Outros).
+VERSAO_CLASSIFICACAO_TAGS = "4"
 
 # Subtemas já usados em cada tag aberta, devolvidos à IA para ela repetir o
 # nome em vez de criar outro para o mesmo assunto; os mais citados primeiro.
@@ -387,11 +441,22 @@ Regras:
 2. Uma linha entra quando o respondente trata dela de forma explícita: elogio, \
 crítica, relato ou sugestão. Não deduza tema que não foi dito.
 3. Cada subtema aparece uma vez, com até {max_linhas} linhas, as que mais mostram o \
-que foi dito. A mesma fala pode entrar em mais de uma linha da taxonomia.
+que foi dito. Num mesmo áudio o respondente costuma passar por vários assuntos: \
+classifique frase a frase. A frase que trata de dois assuntos diferentes entra nas \
+duas linhas: "A loja é ótima, desde o atendimento do caixa até as máquinas" entra na \
+linha do atendimento e na das máquinas. A frase com um assunto só entra numa linha só, \
+a que melhor o cobre, mesmo que outra linha pareça próxima: "o pessoal fica parado no \
+equipamento conversando" é uma queixa só, e não vai para duas linhas.
 4. Polaridade do subtema neste áudio: "positiva", "negativa", "mista" (elogio e \
 crítica ao mesmo assunto) ou "neutra" (relato ou sugestão sem avaliação).
-5. Assunto relevante que não cabe em nenhuma linha entra como "{outros} > subtema", \
-com as mesmas regras do subtema de tag aberta.
+5. "{outros}" é só para o que nenhuma linha da taxonomia cobre. Antes de usar \
+"{outros}", confira a definição de cada linha: se a frase cita, mesmo de passagem, algo \
+que uma linha cobre (uma pessoa da equipe, um equipamento, o app, a limpeza), ela vai \
+para essa linha. Avaliação geral sem nenhum assunto que caiba numa linha ("tudo \
+ótimo", "estou gostando muito") vai para "{outros}", com um subtema de avaliação \
+geral (o mesmo já usado no projeto, se houver). Assunto \
+relevante que não cabe em nenhuma linha entra como "{outros} > subtema", com as \
+mesmas regras do subtema de tag aberta.
 6. "evidencia": paráfrase de até 20 palavras do que o respondente disse.
 
 Responda APENAS com um objeto JSON, sem texto fora dele e sem bloco de código:
