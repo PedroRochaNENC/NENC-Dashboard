@@ -521,3 +521,49 @@ class AlertaEmFrasesTests(unittest.TestCase):
         )
         agregacao = rel.agregar([audio], [40], TAXONOMIA, PESQUISA_OPINIAO)
         self.assertEqual(agregacao.falas_de_alerta, frozenset({(40, 1), (40, 2)}))
+
+
+class MatrizEEtiquetaTests(unittest.TestCase):
+    """O caso do Áudio 052 da Bela Vista II: parte da crítica dita com força, parte com resignação,
+    e uma fala classificada em dois temas."""
+
+    @classmethod
+    def setUpClass(cls):
+        audios, _ = _cenario()
+        caso = _audio(
+            50,
+            [("Os frequentadores usam a loja como escritório e não vêm para lavar roupa", -0.5),
+             ("A pessoa ocupa a máquina dez minutos parada e ninguém mais consegue usar", -0.5)],
+            _tema("Equipamentos", "máquina travou", "negativa", 1, 2),
+            _tema(OUTROS, "mau uso da loja", "negativa", 1),
+        )
+        todos = audios + [caso]
+        agregacao = rel.agregar(todos, [a.audio_id for a in todos], TAXONOMIA, PESQUISA_OPINIAO)
+        agregacao = _com_voz(agregacao, {
+            (50, 1): _voz(-0.5, -0.2, -0.8),  # sem energia: resignação
+            (50, 2): _voz(-0.5, -0.5, 0.4),   # tom negativo e energia: força
+        })
+        cls.doc = capitulos.montar_relatorio(agregacao, TAXONOMIA, CONSOLIDACAO, CABECALHO)
+        cls.grupos = {g["chave"]: g for g in cls.doc["matriz"]["grupos"]}
+        cls.trechos = cls.doc["trechos"]
+
+    def test_every_line_has_the_same_group_as_the_tag_of_its_fala(self):
+        for chave, grupo in self.grupos.items():
+            for linha in grupo["linhas"]:
+                self.assertEqual(self.trechos[linha["fala"]]["voz"], chave, linha)
+
+    def test_every_tagged_fala_in_a_chapter_is_in_the_matriz(self):
+        na_matriz = {(l["alias"], chave) for chave, g in self.grupos.items() for l in g["linhas"]}
+        for trecho in self.trechos.values():
+            if trecho.get("voz"):
+                self.assertIn((trecho["alias"], trecho["voz"]), na_matriz, trecho)
+
+    def test_the_two_parts_go_to_their_groups(self):
+        forca = [l for l in self.grupos[capitulos.FORCA]["linhas"] if l["alias"] == "Áudio 13"]
+        resignacao = [l for l in self.grupos[capitulos.RESIGNACAO]["linhas"] if l["alias"] == "Áudio 13"]
+        self.assertEqual([l["temas"] for l in forca], ["Equipamentos"])
+        self.assertIn("ninguém mais consegue usar", forca[0]["frase"])
+        # A fala classificada em dois temas é uma linha só, com os dois.
+        self.assertEqual([l["temas"] for l in resignacao], ["Equipamentos; Mau uso da loja (fora da taxonomia)"])
+        self.assertIn("como escritório", resignacao[0]["frase"])
+        self.assertEqual(capitulos.erros(self.doc), [])

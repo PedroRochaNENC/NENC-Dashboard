@@ -495,7 +495,7 @@ Retorno da Smart Fit sobre os relatórios de 10/12/2026, lido no da unidade Bela
 
 **Causa.** Por áudio, com o índice combinado (metade texto, metade voz) em terços do projeto. Na rede, 17 dos 32 áudios de "os mais positivos" estavam lá pelo texto, com a voz no habitual. Não havia grupo para a crítica dita com irritação: o Áudio 052, a crítica de voz mais negativa da Bela Vista II (voz −0,39), não entrava em grupo nenhum, por ter texto −0,18 no áudio inteiro. E a linha do Áudio 061 listava quatro temas sem dizer qual levou a emoção.
 
-**Mudou.** A Matriz é por áudio e tema, com os trechos do áudio no capítulo, ponderados pela duração, e as réguas de voz do projeto (as da voz por tema). O texto diz se é elogio (a partir de +0,2) ou crítica (até −0,2); a voz diz como foi dito. Quatro grupos (`quadrante`):
+**Mudou.** A Matriz é por fala, com as réguas de voz do projeto (as da voz por tema): cada fala classificada é lida sozinha, e o grupo dela é o mesmo da etiqueta que ela leva no capítulo. O texto diz se é elogio (a partir de +0,2) ou crítica (até −0,2); a voz diz como foi dito. Quatro grupos (`quadrante`):
 
 | | voz mais positiva ou mais carregada | voz mais negativa ou sem energia |
 |---|---|---|
@@ -503,8 +503,10 @@ Retorno da Smart Fit sobre os relatórios de 10/12/2026, lido no da unidade Bela
 | **Crítica** | Críticas ditas com força: valência até −0,15 ou ativação a partir de +0,3 | Críticas ditas com resignação: ativação até −0,3 |
 
 - Na crítica, pouca energia pesa mais que o tom: crítica sem energia é resignação.
-- Trecho com menos de 1 s de voz fica fora. Elogio e crítica do mesmo áudio no mesmo tema se leem separados.
-- Cada linha traz o áudio, a unidade (com mais de uma no recorte), o tema com link para o capítulo e a fala que mais mostra o grupo, até 15 por grupo, da mais forte para a mais fraca.
+- Trecho com menos de 1 s de voz fica fora.
+- Por áudio, tema e grupo entra a fala mais forte. A mesma fala classificada em dois temas é uma linha só, com os dois temas. O mesmo respondente pode aparecer em dois grupos quando disse uma parte com força e outra com resignação.
+- Na primeira geração da Bela Vista II (14/12/2026), a Matriz fazia a média dos trechos do áudio no tema: o Áudio 052 saía como resignação em Lotação, a fala dele no capítulo levava "dito com força", o Resumo dizia que não houve crítica dita com força, e a mesma fala aparecia em duas linhas. Com a leitura por fala, a Matriz, as etiquetas e o Resumo contam a mesma história.
+- Cada linha traz o áudio, a unidade (com mais de uma no recorte), o tema com link para o capítulo e a fala, até 15 por grupo, da mais forte para a mais fraca.
 - Avaliável com a régua de voz do projeto (a mesma condição de antes: 10 ou mais áudios com índice). Sem dado de ativação, o grupo da resignação some.
 - A seção vem logo depois da visão geral, sem número, com um quadro 2 × 2 com a contagem de cada grupo e links para as tabelas. As leituras transversais ficam sozinhas na seção n+1.
 - A IA escreve *perfil* e *ação* de cada grupo com respondente, e o Resumo Executivo cita o tema das críticas ditas com força ou com resignação.

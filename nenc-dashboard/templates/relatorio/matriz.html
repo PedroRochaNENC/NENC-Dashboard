@@ -5,7 +5,7 @@
   <h2 class="secao">Matriz de Destaques</h2>
   {% set com_unidade = unidades_no_recorte > 1 %}
   {% if matriz.por_tema %}
-  <p class="matriz-intro">O que a voz acrescenta ao que foi dito. O texto diz se é elogio ou crítica; o tom e a energia da voz, comparados com o habitual do projeto, dizem como foi dito. Cada linha é um respondente num tema, com a fala que mais mostra o grupo: são casos para ouvir, não estatística.</p>
+  <p class="matriz-intro">O que a voz acrescenta ao que foi dito. O texto diz se é elogio ou crítica; o tom e a energia da voz, comparados com o habitual do projeto, dizem como foi dito. Cada linha é a fala de um respondente num tema, com a mesma leitura da etiqueta dela no capítulo: são casos para ouvir, não estatística.</p>
   {% set por_chave = {} %}
   {% for grupo in matriz.grupos %}{% set _ = por_chave.update({grupo.chave: grupo}) %}{% endfor %}
   <table class="quadro-matriz">

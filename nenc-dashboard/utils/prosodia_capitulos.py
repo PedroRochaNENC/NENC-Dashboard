@@ -794,11 +794,6 @@ def quadrante_do_trecho(trecho: rel.Trecho, leitura: rel.LeituraTrecho) -> Optio
     return quadrante(_texto_do_trecho(trecho), leitura.voz, leitura.ativacao)
 
 
-def _media(pares: Sequence[Tuple[float, float]]) -> Optional[float]:
-    peso = sum(p for _, p in pares)
-    return sum(v * p for v, p in pares) / peso if peso else None
-
-
 def _intensidade(chave: str, voz: float, ativacao: Optional[float]) -> float:
     """O quanto a linha passa do limiar do seu grupo, para ordenar do mais forte ao mais fraco."""
     if chave == ENCANTAMENTO:
@@ -818,53 +813,72 @@ def _tema_da_linha(capitulo: "_Capitulo", ocorrencia: _Ocorrencia) -> str:
 
 
 def _linhas_da_matriz(capitulos: Sequence["_Capitulo"], trechos: _Trechos) -> Dict[str, List[dict]]:
-    """As linhas de cada grupo: um áudio num tema, com a fala que mais mostra o grupo."""
-    grupos: Dict[str, List[Tuple[float, dict]]] = {chave: [] for chave in CHAVES_DA_MATRIZ}
+    """As linhas de cada grupo: a fala de um respondente num tema, lida sozinha.
+
+    O grupo de cada fala é o mesmo da etiqueta dela nos capítulos
+    (quadrante_do_trecho): a Matriz e o capítulo contam a mesma história. Na
+    primeira geração com a Smart Fit, a Matriz fazia a média dos trechos do
+    áudio no tema, e o Áudio 052 saía como "resignação" em Lotação enquanto a
+    fala dele no capítulo levava "dito com força", e o Resumo dizia que não
+    houve crítica dita com força.
+
+    Por áudio, tema e grupo entra a fala mais forte. A mesma fala classificada
+    em dois temas vira uma linha só, com os dois temas. O mesmo respondente
+    pode aparecer em dois grupos quando disse uma parte com força e outra com
+    resignação: são falas diferentes.
+    """
+    # (grupo, áudio, chave da fala) -> (intensidade, ocorrência, capítulos e temas)
+    linhas: Dict[Tuple[str, int, Tuple[int, int]], dict] = {}
+    melhor_por_tema: Dict[Tuple[str, int, str], Tuple[float, _Ocorrencia]] = {}
+    capitulo_por_id = {c.documento["id"]: c for c in capitulos}
+    ordem = {c.documento["id"]: i for i, c in enumerate(capitulos)}
     for capitulo in capitulos:
-        por_audio: Dict[int, List[_Ocorrencia]] = {}
         for ocorrencia in capitulo.ocorrencias:
-            if _com_voz(ocorrencia.leitura):
-                por_audio.setdefault(ocorrencia.trecho.audio_id, []).append(ocorrencia)
-        for audio_id, ocorrencias in sorted(por_audio.items()):
-            # Elogio e crítica do mesmo áudio no mesmo tema (menção mista) se leem separados.
-            for sinal in (1, -1):
-                do_sinal = [
-                    o for o in ocorrencias
-                    if _texto_do_trecho(o.trecho) is not None and sinal * _texto_do_trecho(o.trecho) >= rel.LIMIAR_TEXTO
-                ]
-                if not do_sinal:
-                    continue
-                texto = _media([(_texto_do_trecho(o.trecho), o.leitura.peso) for o in do_sinal])
-                voz = _media([(o.leitura.voz, o.leitura.peso) for o in do_sinal])
-                com_ativacao = [(o.leitura.ativacao, o.leitura.peso) for o in do_sinal if o.leitura.ativacao is not None]
-                ativacao = _media(com_ativacao) if com_ativacao else None
-                chave = quadrante(texto, voz, ativacao)
-                if chave is None:
-                    continue
-                melhor = max(
-                    do_sinal,
-                    key=lambda o: (_intensidade(chave, o.leitura.voz, o.leitura.ativacao), -o.trecho.linha),
-                )
-                sid = capitulo.subcapitulo_do_grupo.get(melhor.grupo, (None,))[0]
-                identificador = trechos.id_de(melhor, capitulo.documento["id"], sid)
-                frase = trechos.documento[identificador]["texto"]
-                if len(frase) > _MAX_FRASE_DA_MATRIZ:
-                    frase = frase[:_MAX_FRASE_DA_MATRIZ].rsplit(" ", 1)[0] + "…"
-                grupos[chave].append((_intensidade(chave, voz, ativacao), {
-                    "alias": melhor.trecho.alias,
-                    "unidade": melhor.unidade or None,
-                    "temas": _tema_da_linha(capitulo, melhor),
-                    "capitulo": capitulo.documento["id"],
-                    "frase": frase,
-                    "fala": identificador,
-                    "texto": round(texto, 2),
-                    "voz": round(voz, 2),
-                    "ativacao": round(ativacao, 2) if ativacao is not None else None,
-                }))
-    return {
-        chave: [linha for _, linha in sorted(linhas, key=lambda item: (-item[0], item[1]["alias"], item[1]["temas"]))]
-        for chave, linhas in grupos.items()
-    }
+            chave = quadrante_do_trecho(ocorrencia.trecho, ocorrencia.leitura)
+            if chave is None:
+                continue
+            forca = _intensidade(chave, ocorrencia.leitura.voz, ocorrencia.leitura.ativacao)
+            tema = (chave, ocorrencia.trecho.audio_id, capitulo.documento["id"] + "|" + _tema_da_linha(capitulo, ocorrencia))
+            atual = melhor_por_tema.get(tema)
+            if atual is None or (forca, -ocorrencia.trecho.linha) > (atual[0], -atual[1].trecho.linha):
+                melhor_por_tema[tema] = (forca, ocorrencia)
+    for (chave, audio_id, tema), (forca, ocorrencia) in melhor_por_tema.items():
+        cid, rotulo = tema.split("|", 1)
+        linha = linhas.setdefault((chave, audio_id, ocorrencia.chave), {
+            "forca": forca, "ocorrencia": ocorrencia, "capitulo": cid, "temas": [],
+        })
+        if rotulo not in linha["temas"]:
+            linha["temas"].append(rotulo)
+        # O link vai para o primeiro capítulo, na ordem do relatório.
+        if ordem[cid] < ordem[linha["capitulo"]]:
+            linha["capitulo"] = cid
+    grupos: Dict[str, List[Tuple[float, dict]]] = {chave: [] for chave in CHAVES_DA_MATRIZ}
+    for (chave, _, _), linha in linhas.items():
+        ocorrencia = linha["ocorrencia"]
+        capitulo = capitulo_por_id[linha["capitulo"]]
+        sid = capitulo.subcapitulo_do_grupo.get(ocorrencia.grupo, (None,))[0]
+        identificador = trechos.id_de(ocorrencia, capitulo.documento["id"], sid)
+        frase = trechos.documento[identificador]["texto"]
+        if len(frase) > _MAX_FRASE_DA_MATRIZ:
+            frase = frase[:_MAX_FRASE_DA_MATRIZ].rsplit(" ", 1)[0] + "…"
+        leitura = ocorrencia.leitura
+        grupos[chave].append((linha["forca"], {
+            "alias": ocorrencia.trecho.alias,
+            "unidade": ocorrencia.unidade or None,
+            "temas": "; ".join(linha["temas"]),
+            "capitulo": capitulo.documento["id"],
+            "frase": frase,
+            "fala": identificador,
+            "texto": round(_texto_do_trecho(ocorrencia.trecho), 2),
+            "voz": round(leitura.voz, 2),
+            "ativacao": round(leitura.ativacao, 2) if leitura.ativacao is not None else None,
+            "_ordem": ordem[capitulo.documento["id"]],
+        }))
+    resultado: Dict[str, List[dict]] = {}
+    for chave, lista in grupos.items():
+        lista.sort(key=lambda item: (-item[0], item[1]["alias"], item[1]["_ordem"]))
+        resultado[chave] = [{k: v for k, v in linha.items() if k != "_ordem"} for _, linha in lista]
+    return resultado
 
 
 def _matriz(agregacao: rel.Agregacao, capitulos: Sequence["_Capitulo"], trechos: _Trechos) -> dict:
@@ -910,7 +924,8 @@ def matriz_numeros_markdown(documento: dict) -> str:
             rel.MIN_AUDIOS_MATRIZ
         )
     partes = [
-        "Cada linha é um áudio num tema: a média dos trechos dele no capítulo, ponderada pela duração. Texto: "
+        "Cada linha é a fala de um respondente num tema, lida sozinha, como a etiqueta dela no capítulo; a "
+        "mesma fala em dois temas é uma linha só. Texto: "
         "elogio a partir de +0,2, crítica até -0,2. Voz: o z da valência em relação ao projeto, ÷ 2 e limitado "
         "a ±1; mais positiva a partir de +0,15, mais negativa até -0,15. Ativação: o z da ativação; mais energia "
         "a partir de +0,3, menos até -0,3. Trechos com menos de {:.0f} s de voz ficam fora.".format(MIN_SEGUNDOS_DE_VOZ)
@@ -936,7 +951,7 @@ def limitacao_da_matriz(documento: dict) -> str:
     if not matriz.get("avaliavel"):
         return "Matriz não avaliável: menos de {} áudios com voz e texto no projeto.".format(rel.MIN_AUDIOS_MATRIZ)
     return (
-        "Matriz: por áudio e tema, com as réguas de voz do projeto inteiro; a tabela mostra até {} linhas por "
+        "Matriz: por fala, com as réguas de voz do projeto inteiro; a tabela mostra até {} linhas por "
         "grupo. É leitura de casos para ouvir, e não estatística: cada linha é um respondente.".format(
             MAX_LINHAS_DA_MATRIZ
         )
@@ -1249,7 +1264,8 @@ def _matriz_md(documento: dict) -> List[str]:
     if por_tema:
         partes.append(
             "O que a voz acrescenta ao que foi dito: o texto diz se é elogio ou crítica; o tom e a energia da "
-            "voz, comparados com o habitual do projeto, dizem como foi dito. Cada linha é um respondente num tema."
+            "voz, comparados com o habitual do projeto, dizem como foi dito. Cada linha é a fala de um respondente "
+            "num tema."
         )
     for grupo in matriz.get("grupos", []):
         partes.append("**{}** — {}".format(grupo["titulo"], grupo["descricao"]))
