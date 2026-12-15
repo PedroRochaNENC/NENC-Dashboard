@@ -331,11 +331,19 @@ class MatrizPorTemaTests(unittest.TestCase):
         html = str(relatorio_html.corpo_html(self.documento, com_css=False))
         texto = _texto_visivel(html)
         self.assertIn('class="quadro-matriz"', html)
-        self.assertIn("1 Críticas ditas com força", texto)
-        self.assertIn("0 Elogios ditos com entusiasmo", texto)
+        self.assertIn("1 respondente Críticas ditas com força", texto)
+        self.assertIn("0 respondentes Elogios ditos com entusiasmo", texto)
+
         self.assertIn("<th>Tema</th><th>O que disse</th>", html)
         self.assertIn("“A máquina travou no meio do ciclo”", texto)
         self.assertIn("dito com força", texto)
+
+    def test_quadrant_counts_respondents_and_says_how_many_falas(self):
+        grupo = self.documento["matriz"]["grupos"][1]
+        grupo["linhas"].append(dict(grupo["linhas"][0], temas="Lotação"))
+        grupo["total"], grupo["respondentes"] = 2, 1
+        texto = _texto_visivel(str(relatorio_html.corpo_html(self.documento, com_css=False)))
+        self.assertIn("1 respondente, em 2 falas Críticas ditas com força", texto)
 
     def test_broken_fala_reference_is_reported(self):
         self.documento["matriz"]["grupos"][1]["linhas"][0]["fala"] = "t999"

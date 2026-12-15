@@ -517,3 +517,12 @@ Retorno da Smart Fit sobre os relatórios de 10/12/2026, lido no da unidade Bela
 
 **Compatibilidade.** O documento salvo antes disso tem a Matriz por áudio (`vinculo`, `risco`, sem `por_tema`); o template a desenha como antes, agora também depois da visão geral. O relatório v2 (taxonomia sem tags) segue com a Matriz por áudio.
 
+### 17.5 Revisão do relatório de 14/12/2026
+
+Comparação do relatório da Bela Vista II de 14/12 com o de 26/11, ponto a ponto. O que ainda não estava certo e o que mudou:
+
+- **Mesma frase em dois temas.** A frase do Áudio 052 (00:08) sobre o mau uso saiu em Lotação e em "Mau uso da academia": a regra "a frase entra em todas as linhas de que trata" levou a IA a repetir uma queixa só. O prompt agora separa os casos: a frase com dois assuntos diferentes entra nas duas linhas; a com um assunto só, numa linha só. `VERSAO_CLASSIFICACAO_TAGS` passou a "4" e a próxima Análise Geral reclassifica de novo. O Áudio 061 em quatro temas, cada um com a sua frase, é o corte pedido, e não defeito.
+- **Linha "Outros assuntos" com uma fala só.** Em 26/11 aparecia o elogio e sumia a crítica; em 14/12, o contrário. Agora cada subtema da linha leva uma fala (`_falas_da_sobra`), até 3, os com crítica primeiro e, dentro do subtema, a crítica antes do elogio.
+- **Matriz contra a etiqueta da fala.** Resolvido na §17.4 (leitura por fala); o relatório de 14/12 foi gerado antes.
+- **Contagem do quadro.** "3 elogios" eram 2 respondentes, com o Áudio 061 em dois temas. O quadro conta respondentes distintos e, quando há mais falas que pessoas, diz "em n falas". A mensagem da síntese avisa a IA de que cada linha é uma fala, e não um respondente.
+

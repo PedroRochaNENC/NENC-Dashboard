@@ -177,7 +177,9 @@ _GRUPO_DA_MATRIZ = {
                 },
             },
         },
+        # Matriz por tema: linhas (falas) do grupo e respondentes distintos entre elas.
         "total": _INTEIRO,
+        "respondentes": _INTEIRO,
         "fora_da_tabela": _INTEIRO,
         "voz_no_grupo": _TEXTO_OU_NULO,
         "perfil": _TEXTO_OU_NULO,

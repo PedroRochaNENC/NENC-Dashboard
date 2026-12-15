@@ -46,9 +46,10 @@ MAX_FALAS_POR_RECLAMACAO = 2
 # Menção isolada: até duas falas, de respondentes diferentes, a crítica
 # primeiro. Com uma só, "2 elogios" mostrava um elogio e o outro sumia.
 MAX_FALAS_ISOLADA = 2
-# Falas das críticas que ficaram sem subcapítulo ("Outros assuntos"): a
-# contagem dizia "1 crítica" e a fala só aparecia nas reclamações.
-MAX_FALAS_DEMAIS = 2
+# Falas dos subtemas que ficaram sem subcapítulo ("Outros assuntos"), uma por
+# subtema, as críticas primeiro: a contagem dizia "1 elogio · 1 crítica" e só
+# uma das duas aparecia (na Bela Vista II, primeiro o elogio, depois a crítica).
+MAX_FALAS_DEMAIS = 3
 _MAX_DEMAIS = 8
 
 _ORDEM_DA_FAIXA = {rel.PADRAO: 0, rel.SINAL: 1, rel.MENCAO_ISOLADA: 2}
@@ -348,6 +349,31 @@ def _demais(grupo: Optional[_Grupo], rotulo: str) -> Optional[str]:
     return "{}: {}".format(rotulo, " · ".join(partes))
 
 
+def _falas_da_sobra(ocorrencias: Sequence[_Ocorrencia], citadas: Set[Tuple[int, int]]) -> List[_Ocorrencia]:
+    """Uma fala por subtema da linha "Outros assuntos", até 3: os subtemas com crítica primeiro,
+    depois os de mais respondentes; dentro do subtema, a crítica antes do elogio."""
+    por_subtema: Dict[str, List[_Ocorrencia]] = {}
+    for ocorrencia in ocorrencias:
+        por_subtema.setdefault(chave_rotulo(ocorrencia.detalhe), []).append(ocorrencia)
+    ordem = sorted(
+        por_subtema.items(),
+        key=lambda item: (
+            not any(o.critica for o in item[1]),
+            -len({o.respondente for o in item[1]}),
+            item[0],
+        ),
+    )
+    escolhidas: List[_Ocorrencia] = []
+    for _, lista in ordem:
+        criticas = [o for o in lista if o.critica]
+        melhor = _escolher(criticas or lista, 1, evitar=citadas)
+        if melhor and melhor[0].chave not in {o.chave for o in escolhidas}:
+            escolhidas.append(melhor[0])
+        if len(escolhidas) >= MAX_FALAS_DEMAIS:
+            break
+    return escolhidas
+
+
 @dataclass
 class _Capitulo:
     """O capítulo pronto e o que as reclamações precisam dele."""
@@ -517,10 +543,8 @@ def _capitulo(
         documento["demais"] = _demais(
             grupos.get(sobra), OUTROS_ASSUNTOS_DE_OUTROS if fonte.tipo == "outros" else OUTROS_ASSUNTOS
         )
-        # A crítica que não virou subcapítulo leva a fala junto da linha.
-        falas_da_sobra = _escolher(
-            [o for o in ocorrencias if o.grupo == sobra and o.critica], MAX_FALAS_DEMAIS, evitar=trechos.citadas
-        )
+        # Cada subtema que não virou subcapítulo leva uma fala junto da linha.
+        falas_da_sobra = _falas_da_sobra([o for o in ocorrencias if o.grupo == sobra], trechos.citadas)
         documento["demais_falas"] = [trechos.id_de(o, cid, None) for o in falas_da_sobra]
         trechos.citadas.update(o.chave for o in falas_da_sobra)
     documento["candidatas"] = [
@@ -863,6 +887,7 @@ def _linhas_da_matriz(capitulos: Sequence["_Capitulo"], trechos: _Trechos) -> Di
             frase = frase[:_MAX_FRASE_DA_MATRIZ].rsplit(" ", 1)[0] + "…"
         leitura = ocorrencia.leitura
         grupos[chave].append((linha["forca"], {
+            "_respondente": ocorrencia.respondente,
             "alias": ocorrencia.trecho.alias,
             "unidade": ocorrencia.unidade or None,
             "temas": "; ".join(linha["temas"]),
@@ -879,6 +904,10 @@ def _linhas_da_matriz(capitulos: Sequence["_Capitulo"], trechos: _Trechos) -> Di
         lista.sort(key=lambda item: (-item[0], item[1]["alias"], item[1]["_ordem"]))
         resultado[chave] = [{k: v for k, v in linha.items() if k != "_ordem"} for _, linha in lista]
     return resultado
+
+
+def _sem_internos(linha: dict) -> dict:
+    return {k: v for k, v in linha.items() if not k.startswith("_")}
 
 
 def _matriz(agregacao: rel.Agregacao, capitulos: Sequence["_Capitulo"], trechos: _Trechos) -> dict:
@@ -898,7 +927,10 @@ def _matriz(agregacao: rel.Agregacao, capitulos: Sequence["_Capitulo"], trechos:
             continue
         titulo, descricao = GRUPOS_DA_MATRIZ[chave]
         todas = linhas[chave]
-        mostradas = todas[:MAX_LINHAS_DA_MATRIZ]
+        # O quadro conta respondentes: a mesma pessoa com falas em dois temas é uma
+        # pessoa só (na Bela Vista II, "3 elogios" eram 2 respondentes).
+        respondentes = len({linha["_respondente"] for linha in todas})
+        mostradas = [_sem_internos(linha) for linha in todas[:MAX_LINHAS_DA_MATRIZ]]
         for linha in mostradas:
             if not com_unidade:
                 linha["unidade"] = None
@@ -908,6 +940,7 @@ def _matriz(agregacao: rel.Agregacao, capitulos: Sequence["_Capitulo"], trechos:
             "descricao": descricao,
             "linhas": mostradas,
             "total": len(todas),
+            "respondentes": respondentes,
             "fora_da_tabela": len(todas) - len(mostradas),
             "voz_no_grupo": None,
             "perfil": "",
@@ -931,8 +964,10 @@ def matriz_numeros_markdown(documento: dict) -> str:
         "a partir de +0,3, menos até -0,3. Trechos com menos de {:.0f} s de voz ficam fora.".format(MIN_SEGUNDOS_DE_VOZ)
     ]
     for grupo in matriz.get("grupos", []):
-        partes.append("**{}** — {} ({} no recorte)".format(
-            grupo["titulo"], grupo["descricao"], rel._plural(grupo.get("total", len(grupo["linhas"])), "linha", "linhas")
+        partes.append("**{}** — {} ({} em {} no recorte)".format(
+            grupo["titulo"], grupo["descricao"],
+            rel._plural(grupo.get("respondentes", 0), "respondente", "respondentes"),
+            rel._plural(grupo.get("total", len(grupo["linhas"])), "fala", "falas"),
         ))
         if grupo["linhas"]:
             partes.append(rel._tabela(

@@ -590,7 +590,8 @@ class RegrasDaClassificacaoTests(unittest.TestCase):
     def test_open_tag_prompt_asks_for_every_line_and_restricts_outros(self):
         from utils import prosodia_temas as temas
 
-        self.assertEqual(temas.VERSAO_CLASSIFICACAO_TAGS, "3")
+        self.assertEqual(temas.VERSAO_CLASSIFICACAO_TAGS, "4")
         sistema = temas.SISTEMA_CLASSIFICACAO_TAGS
-        self.assertIn("cada frase entra em todas as linhas de que ela trata", sistema)
+        self.assertIn("A frase que trata de dois assuntos diferentes entra nas", sistema)
+        self.assertIn("A frase com um assunto só entra numa linha só", sistema)
         self.assertIn('"{outros}" é só para o que nenhuma linha da taxonomia cobre', sistema)

@@ -211,6 +211,7 @@ table.quadro-matriz thead th:first-child { width: 18mm; }
 table.quadro-matriz tbody th { font-size: 9pt; text-align: left; vertical-align: middle; color: var(--sec); }
 td.quadrante { border-radius: 2mm; padding: 3mm 3.6mm; font-size: 9pt; vertical-align: top; }
 td.quadrante strong { display: block; font-size: 18pt; font-weight: 700; line-height: 1.1; }
+td.quadrante .quem { display: block; font-size: 7.6pt; color: var(--mut); margin: 0 0 0.8mm; }
 td.quadrante--encantamento { background: var(--pos-fundo); }
 td.quadrante--encantamento strong { color: var(--pos); }
 td.quadrante--sem_entusiasmo { background: var(--fundo); border: 0.3mm dashed #B9B6AC; }

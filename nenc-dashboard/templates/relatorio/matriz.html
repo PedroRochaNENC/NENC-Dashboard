@@ -17,7 +17,7 @@
         {% for chave in celulas %}
         {% set grupo = por_chave.get(chave) %}
         <td class="quadrante quadrante--{{ chave }}">
-          {% if grupo %}<a href="#matriz-{{ chave }}"><strong>{{ grupo.total if grupo.total is not none else grupo.linhas|length }}</strong> {{ grupo.titulo }}</a>{% else %}<span class="vazio">não avaliável: sem dado de energia da voz</span>{% endif %}
+          {% if grupo %}{% set n = grupo.respondentes if (grupo.respondentes is defined and grupo.respondentes is not none) else grupo.linhas|length %}{% set falas_n = grupo.total if (grupo.total is defined and grupo.total is not none) else grupo.linhas|length %}<a href="#matriz-{{ chave }}"><strong>{{ n }}</strong> <span class="quem">{{ "respondente" if n == 1 else "respondentes" }}{% if falas_n != n %}, em {{ falas_n }} falas{% endif %}</span> {{ grupo.titulo }}</a>{% else %}<span class="vazio">não avaliável: sem dado de energia da voz</span>{% endif %}
         </td>
         {% endfor %}
       </tr>

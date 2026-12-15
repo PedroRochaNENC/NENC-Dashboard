@@ -230,8 +230,27 @@ class AgregacaoPorCapituloTests(_Base):
         self.assertEqual((cap["tipo"], cap["selo"], cap["faixa"]), ("outros", capitulos.SELO_OUTROS, ""))
         self.assertEqual([(s["nome"], s["respondentes"]) for s in cap["subcapitulos"]], [("Avaliação geral", 3)])
         self.assertEqual(cap["demais"], "Outros assuntos: horário 1")
-        # "horário" é neutro: sem crítica, a linha fica sem fala.
-        self.assertEqual(cap["demais_falas"], [])
+        # Cada subtema da linha leva uma fala, mesmo sem crítica.
+        self.assertEqual([self._texto(i) for i in cap["demais_falas"]],
+                         ["Podiam abrir mais cedo no domingo para quem trabalha"])
+
+    def test_leftover_line_shows_one_fala_per_subtheme_with_the_critique_first(self):
+        # Bela Vista II: "1 elogio · 1 crítica" na linha, e só uma das duas falas aparecia.
+        audios, _ = _cenario()
+        extras = [
+            _audio(60, [("Os clientes usam a loja como escritório e ninguém lava roupa", -0.6)],
+                   _tema(OUTROS, "mau uso da loja", "negativa", 1)),
+            _audio(61, [("Só gratidão, meu começo aqui está sendo muito bom mesmo", 0.9)],
+                   _tema(OUTROS, "gratidão", "positiva", 1)),
+        ]
+        todos = audios + extras
+        agregacao = rel.agregar(todos, [a.audio_id for a in todos], TAXONOMIA, PESQUISA_OPINIAO)
+        doc = capitulos.montar_relatorio(agregacao, TAXONOMIA, CONSOLIDACAO, CABECALHO)
+        cap = next(c for c in doc["capitulos"] if c["tipo"] == "outros")
+        textos = [doc["trechos"][i]["texto"] for i in cap["demais_falas"]]
+        self.assertEqual(len(textos), 3)
+        self.assertIn("como escritório", textos[0])
+        self.assertTrue(any("gratidão" in t for t in textos))
 
     def test_critique_without_subchapter_keeps_its_fala_next_to_the_line(self):
         # A crítica de "porta da máquina" ficava só na contagem da linha.
@@ -557,6 +576,14 @@ class MatrizEEtiquetaTests(unittest.TestCase):
         for trecho in self.trechos.values():
             if trecho.get("voz"):
                 self.assertIn((trecho["alias"], trecho["voz"]), na_matriz, trecho)
+
+    def test_the_quadrant_counts_respondents_not_falas(self):
+        resignacao = self.grupos[capitulos.RESIGNACAO]
+        forca = self.grupos[capitulos.FORCA]
+        do_13 = [l for g in (resignacao, forca) for l in g["linhas"] if l["alias"] == "Áudio 13"]
+        self.assertEqual(len(do_13), 2)
+        self.assertEqual(forca["respondentes"], len({l["alias"] for l in forca["linhas"]}))
+        self.assertNotIn("_respondente", forca["linhas"][0])
 
     def test_the_two_parts_go_to_their_groups(self):
         forca = [l for l in self.grupos[capitulos.FORCA]["linhas"] if l["alias"] == "Áudio 13"]

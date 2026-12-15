@@ -362,7 +362,9 @@ def linhas_da_transcricao(transcricao) -> List[Linha]:
 VERSAO_CLASSIFICACAO = "1"
 # 3: transcrição em frases, a fala com dois assuntos nas duas linhas e Outros
 # só para o que nenhuma linha cobre (calibragem com a Smart Fit, dez/2026).
-VERSAO_CLASSIFICACAO_TAGS = "3"
+# 4: a frase com um assunto só vai para uma linha só (na Bela Vista II, a
+# mesma queixa de mau uso saiu em Lotação e em Outros).
+VERSAO_CLASSIFICACAO_TAGS = "4"
 
 # Subtemas já usados em cada tag aberta, devolvidos à IA para ela repetir o
 # nome em vez de criar outro para o mesmo assunto; os mais citados primeiro.
@@ -440,9 +442,11 @@ Regras:
 crítica, relato ou sugestão. Não deduza tema que não foi dito.
 3. Cada subtema aparece uma vez, com até {max_linhas} linhas, as que mais mostram o \
 que foi dito. Num mesmo áudio o respondente costuma passar por vários assuntos: \
-classifique frase a frase, e cada frase entra em todas as linhas de que ela trata. \
-"A loja é ótima, desde o atendimento do caixa até as máquinas" entra na linha do \
-atendimento e na das máquinas.
+classifique frase a frase. A frase que trata de dois assuntos diferentes entra nas \
+duas linhas: "A loja é ótima, desde o atendimento do caixa até as máquinas" entra na \
+linha do atendimento e na das máquinas. A frase com um assunto só entra numa linha só, \
+a que melhor o cobre, mesmo que outra linha pareça próxima: "o pessoal fica parado no \
+equipamento conversando" é uma queixa só, e não vai para duas linhas.
 4. Polaridade do subtema neste áudio: "positiva", "negativa", "mista" (elogio e \
 crítica ao mesmo assunto) ou "neutra" (relato ou sugestão sem avaliação).
 5. "{outros}" é só para o que nenhuma linha da taxonomia cobre. Antes de usar \

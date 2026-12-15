@@ -293,8 +293,12 @@ def mensagem_da_sintese(documento: dict, contexto: str = "") -> str:
         )
     matriz = documento.get("matriz") or {}
     grupos = "\n\n".join(
-        "### {} ({})\n{}\n{}{}".format(
-            g["titulo"], g["chave"], g["descricao"],
+        "### {} ({}){}\n{}\n{}{}".format(
+            g["titulo"], g["chave"],
+            " · {} respondente(s) em {} fala(s); cada linha é uma fala, não um respondente".format(
+                g["respondentes"], g.get("total", len(g["linhas"]))
+            ) if g.get("respondentes") is not None else "",
+            g["descricao"],
             "\n".join("- {} · {} · {}".format(l["alias"], l["temas"], l["frase"]) for l in g["linhas"])
             or "Nenhum respondente.",
             "\n" + g["voz_no_grupo"] if g.get("voz_no_grupo") else "",
