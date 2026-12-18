@@ -47,6 +47,15 @@ _VOZ = {
     },
 }
 
+# Saúde, Neutro e Oportunidade de melhoria: o índice de texto e voz do tema, por
+# respondente (desde dez/2026). `so_texto` conta quem entrou sem leitura de voz.
+_FATIAS = {
+    "type": "object",
+    "required": ["saude", "neutro", "oportunidade"],
+    "properties": {"saude": _INTEIRO, "neutro": _INTEIRO, "oportunidade": _INTEIRO, "so_texto": _INTEIRO},
+    "additionalProperties": False,
+}
+
 _DELTA = {
     "type": ["object", "null"],
     "required": ["anteriores", "novos", "total_anteriores", "total_novos", "tendencia"],
@@ -92,6 +101,7 @@ _CAPITULO = {
         "total": _INTEIRO,
         "polaridades": _POLARIDADES,
         "voz": _VOZ,
+        "fatias": _FATIAS,
         "delta": _DELTA,
         # Selo do capítulo "Outros": "Fora da taxonomia validada com a cliente".
         "selo": _TEXTO_OU_NULO,
@@ -103,6 +113,9 @@ _CAPITULO = {
         "demais": _TEXTO_OU_NULO,
         # As falas das críticas entre eles, que a linha sozinha escondia.
         "demais_falas": _IDS,
+        # Hipótese, recomendação e "o que acompanhar" só existem nas análises
+        # anteriores a dez/2026: a Smart Fit pediu o relatório sem ação nem
+        # inferência de causa, e a geração deixou de escrevê-los.
         "hipotese": {
             "type": ["object", "null"],
             "required": ["texto", "como_validar", "apoia_em"],
@@ -259,6 +272,11 @@ ESQUEMA: Dict[str, Any] = {
                 "neutros": _INTEIRO,
                 "negativos": _INTEIRO,
                 "avaliaveis": _INTEIRO,
+                # "texto" nas análises antigas; "texto_e_voz" desde dez/2026, quando
+                # positivos, neutros e negativos passaram a se chamar Saúde, Neutro e
+                # Oportunidade de melhoria.
+                "base": {"enum": ["texto", "texto_e_voz"]},
+                "so_texto": _INTEIRO,
                 "leitura": _TEXTO,
             },
         },
@@ -286,8 +304,24 @@ ESQUEMA: Dict[str, Any] = {
             },
         },
         "sem_mencao": {"type": "array", "items": {"type": "string"}},
+        # Quantos assuntos (capítulos) cada áudio contado trouxe.
+        "assuntos": {
+            "type": "object",
+            "required": ["audios", "assuntos", "media_por_audio"],
+            "properties": {
+                "audios": _INTEIRO,
+                "assuntos": _INTEIRO,
+                "media_por_audio": {"type": "number", "minimum": 0},
+                "maximo": _INTEIRO,
+                "um": _INTEIRO,
+                "dois": _INTEIRO,
+                "tres_ou_mais": _INTEIRO,
+                "nenhum": _INTEIRO,
+            },
+        },
         "capitulos": {"type": "array", "items": _CAPITULO},
         "trechos": {"type": "object", "additionalProperties": _TRECHO},
+        # Leituras transversais: só nas análises anteriores a dez/2026; desde então, [].
         "transversais": {
             "type": "array",
             "maxItems": 3,

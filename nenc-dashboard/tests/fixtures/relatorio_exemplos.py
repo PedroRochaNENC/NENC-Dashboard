@@ -8,11 +8,16 @@ cobrir:
 
 - `rede()`: 64 respondentes em 6 unidades, com alerta crítico, capítulos em
   padrão, sinal e menção isolada, Outros, Δ, voz avaliável e não avaliável,
-  leituras transversais, as duas faixas da Matriz e reclamações em cartão e
-  em tabela.
-- `exploratorio()`: 13 respondentes numa unidade só, leitura exploratória (sem
-  recomendação, com "o que acompanhar"), sem alerta nem leitura transversal,
-  um grupo vazio na Matriz e reclamações só de menção isolada.
+  as duas faixas da Matriz e oportunidades de melhoria em cartão e em tabela.
+- `exploratorio()`: 13 respondentes numa unidade só, leitura exploratória,
+  sem alerta, um grupo vazio na Matriz e oportunidades de melhoria só de
+  menção isolada.
+
+Os dois estão no formato de dez/2026 (Termômetro de texto e voz com as três
+fatias, fatias por tema, assuntos por áudio, sem hipótese, recomendação, "o
+que acompanhar", leituras transversais nem ação da Matriz). `rede_antiga()` e
+`exploratorio_antigo()` são os mesmos documentos como as análises salvas antes
+disso, que continuam abrindo no visual novo.
 """
 
 from typing import Dict, List, Optional
@@ -63,7 +68,63 @@ def _visao(capitulos: List[Dict]) -> List[Dict]:
     ]
 
 
+def _no_formato_de_dezembro(documento: Dict, resumo: str, leitura: str, assuntos: Dict, so_texto: int,
+                            abertura: Optional[str] = None) -> Dict:
+    """O documento antigo no formato de dez/2026: interpreta e não recomenda."""
+    for capitulo in documento["capitulos"]:
+        for chave in ("hipotese", "recomendacao", "acompanhar"):
+            capitulo.pop(chave, None)
+        pol = capitulo["polaridades"]
+        capitulo["fatias"] = {
+            "saude": pol.get("positiva", 0),
+            "neutro": pol.get("mista", 0) + pol.get("neutra", 0),
+            "oportunidade": pol.get("negativa", 0),
+            "so_texto": 0 if capitulo["voz"].get("avaliavel") else capitulo["respondentes"],
+        }
+    documento["transversais"] = []
+    for grupo in documento["matriz"].get("grupos", []):
+        grupo.pop("acao", None)
+        # Sem "risco de...": a descrição do grupo diz como foi dito, e não o que fazer.
+        grupo["descricao"] = grupo["descricao"].split(": risco")[0].rstrip(".") + "."
+    documento["termometro"].update(base="texto_e_voz", so_texto=so_texto, leitura=leitura)
+    documento["resumo"] = resumo
+    documento["assuntos"] = assuntos
+    if abertura is not None:
+        documento["reclamacoes"]["abertura"] = abertura
+    return documento
+
+
 def rede() -> Dict:
+    return _no_formato_de_dezembro(
+        rede_antiga(),
+        resumo="A máquina fora de serviço é o assunto mais citado (capítulo 1, 19 de 64) e o único dito com "
+               "muita intensidade na voz. A falha de pagamento (capítulo 3, 11 de 64) é relatada sem energia e "
+               "aparece em 5 dos 12 respondentes novos. O elogio vem do atendente da unidade, citado pelo nome "
+               "(capítulo 2, 13 de 64).",
+        leitura="O saldo fica levemente negativo pelas críticas à máquina parada (capítulo 1) e ao pagamento "
+                "(capítulo 3), ditas com a voz mais carregada. O que puxa para cima é o elogio ao atendente "
+                "(capítulo 2), dito com entusiasmo.",
+        assuntos={"audios": 71, "assuntos": 7, "media_por_audio": 1.8, "maximo": 4,
+                  "um": 35, "dois": 22, "tres_ou_mais": 12, "nenhum": 2},
+        so_texto=4,
+        abertura="As críticas se concentram em duas frentes: a máquina parada (capítulo 1) e a cobrança que "
+                 "não libera o ciclo (capítulo 3). A primeira vem com intensidade na voz; a segunda, com resignação.",
+    )
+
+
+def exploratorio() -> Dict:
+    return _no_formato_de_dezembro(
+        exploratorio_antigo(),
+        resumo="O atendimento é o assunto mais citado (capítulo 1, 9 de 13), sempre em elogio. As críticas são "
+               "isoladas e concretas.",
+        leitura="O saldo positivo vem do elogio ao atendimento (capítulo 1).",
+        assuntos={"audios": 13, "assuntos": 4, "media_por_audio": 1.5, "maximo": 3,
+                  "um": 8, "dois": 4, "tres_ou_mais": 1, "nenhum": 0},
+        so_texto=0,
+    )
+
+
+def rede_antiga() -> Dict:
     c1 = _capitulo(
         1, "Equipamentos", "Padrão", 19, 64, _pol(positiva=1, negativa=17, mista=1),
         _voz(True, "abaixo", "alta", "reforça",
@@ -372,7 +433,7 @@ def rede() -> Dict:
     }
 
 
-def exploratorio() -> Dict:
+def exploratorio_antigo() -> Dict:
     c1 = _capitulo(
         1, "Atendimento", "Padrão", 9, 13, _pol(positiva=9),
         _voz(True, "habitual", "alta", "atenua",

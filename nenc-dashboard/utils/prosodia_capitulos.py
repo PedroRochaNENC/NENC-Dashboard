@@ -28,11 +28,15 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from utils import prosodia_mascara as mascara
 from utils import prosodia_relatorio as rel
+from utils import prosodia_signals as sinais
 from utils import relatorio_esquema as esquema
+from utils import relatorio_graficos as graficos
 from utils.prosodia_subtemas import OUTROS_ASSUNTOS, Consolidacao
 from utils.prosodia_temas import OUTROS, Taxonomia, chave_rotulo, juntar_polaridades
 
 TITULO_OUTROS = "Avaliação geral e outros assuntos"
+# A seção das críticas: era "Reclamações e feedbacks negativos" até dez/2026.
+TITULO_OPORTUNIDADES = "Oportunidades de melhoria"
 SELO_OUTROS = "Fora da taxonomia validada com a cliente"
 OUTROS_ASSUNTOS_DE_OUTROS = "Outros assuntos"
 
@@ -468,6 +472,7 @@ def _capitulo(
         "total": total,
         "polaridades": polaridades,
         "voz": _voz(voz, predominante),
+        "fatias": fatias_do_tema(ocorrencias, por_respondente),
         "delta": None,
         "selo": SELO_OUTROS if fonte.tipo == "outros" else None,
         "texto": None,
@@ -475,9 +480,6 @@ def _capitulo(
         "subcapitulos": [],
         "demais": None,
         "demais_falas": [],
-        "hipotese": None,
-        "recomendacao": None,
-        "acompanhar": None,
         "candidatas": [],
     }
     delta = agregacao.delta
@@ -551,6 +553,173 @@ def _capitulo(
         trechos.id_de(o, cid, subcapitulo_do_grupo.get(o.grupo, (None,))[0]) for o in candidatas
     ]
     return _Capitulo(documento, fonte, grupos, ordem_dos_grupos, ocorrencias, mencoes, subcapitulo_do_grupo, grupo_de)
+
+
+# ---------------------------------------------------------------------------
+# Fatias do Termômetro por tema: Saúde, Neutro e Oportunidade de melhoria
+# ---------------------------------------------------------------------------
+#
+# A mesma régua do Termômetro (índice combinado: metade texto, metade voz, com
+# corte em ±0,2), lida só nas falas de cada respondente naquele tema. Fica ao
+# lado da polaridade do texto (elogio, misto, crítica), que diz o que foi dito.
+
+SAUDE = "saude"
+NEUTRO = "neutro"
+OPORTUNIDADE = "oportunidade"
+FATIAS = (SAUDE, NEUTRO, OPORTUNIDADE)
+_SINAL_DA_POLARIDADE = {"positiva": 1.0, "negativa": -1.0}
+PESO_TEXTO = sinais.PESO_TEXTO_INDICE
+PESO_VOZ = sinais.PESO_VOZ_INDICE
+
+
+def _valor_da_fala(trecho: rel.Trecho, leitura: rel.LeituraTrecho) -> Optional[float]:
+    """O índice de uma fala: metade texto e metade voz, ou só o texto quando a fala não tem voz."""
+    texto = _texto_do_trecho(trecho)
+    if texto is None:
+        return None
+    if _com_voz(leitura):
+        return PESO_TEXTO * texto + PESO_VOZ * leitura.voz
+    return texto
+
+
+def fatia(valor: float) -> str:
+    if valor >= rel.LIMIAR_TEXTO:
+        return SAUDE
+    if valor <= -rel.LIMIAR_TEXTO:
+        return OPORTUNIDADE
+    return NEUTRO
+
+
+def fatias_do_tema(ocorrencias: Sequence["_Ocorrencia"], polaridade_por_respondente: Dict[str, str]) -> dict:
+    """Quantos respondentes do tema caem em Saúde, Neutro e Oportunidade de melhoria.
+
+    O valor de cada respondente é a média das falas dele no tema (índice
+    combinado na fala com voz, só o texto na fala sem voz). O respondente sem
+    fala no tema (a fala dele é de alerta, ou a classificação não apontou a
+    linha) entra pela polaridade da menção. `so_texto` conta quem não tem voz
+    em nenhuma fala do tema.
+    """
+    valores: Dict[str, List[float]] = {}
+    com_voz: Set[str] = set()
+    for ocorrencia in ocorrencias:
+        valor = _valor_da_fala(ocorrencia.trecho, ocorrencia.leitura)
+        if valor is None:
+            continue
+        valores.setdefault(ocorrencia.respondente, []).append(valor)
+        if _com_voz(ocorrencia.leitura):
+            com_voz.add(ocorrencia.respondente)
+    contagem = Counter()
+    for respondente, polaridade in polaridade_por_respondente.items():
+        lista = valores.get(respondente)
+        valor = sum(lista) / len(lista) if lista else _SINAL_DA_POLARIDADE.get(polaridade, 0.0)
+        contagem[fatia(valor)] += 1
+    resultado = {nome: contagem.get(nome, 0) for nome in FATIAS}
+    resultado["so_texto"] = sum(1 for r in polaridade_por_respondente if r not in com_voz)
+    return resultado
+
+
+# ---------------------------------------------------------------------------
+# Assuntos por áudio
+# ---------------------------------------------------------------------------
+
+def assuntos_por_audio(capitulos: Sequence["_Capitulo"], contados: Iterable[int]) -> dict:
+    """Quantos capítulos (assuntos) cada áudio contado trouxe: um áudio pode ter várias tags.
+
+    Um assunto é um capítulo do relatório (uma tag, uma categoria de subtemas
+    fixos, ou "Avaliação geral e outros assuntos"). A tag de alerta não é
+    capítulo e fica fora.
+    """
+    por_audio: Dict[int, Set[str]] = {int(a): set() for a in contados}
+    for capitulo in capitulos:
+        for mencao in capitulo.mencoes:
+            if mencao.audio_id in por_audio:
+                por_audio[mencao.audio_id].add(capitulo.documento["id"])
+    quantos = [len(ids) for ids in por_audio.values()]
+    distribuicao = Counter(min(n, 3) for n in quantos)
+    citados = set().union(*por_audio.values()) if por_audio else set()
+    return {
+        "audios": len(quantos),
+        "assuntos": len(citados),
+        "media_por_audio": round(sum(quantos) / len(quantos), 1) if quantos else 0.0,
+        "maximo": max(quantos) if quantos else 0,
+        "um": distribuicao.get(1, 0),
+        "dois": distribuicao.get(2, 0),
+        "tres_ou_mais": distribuicao.get(3, 0),
+        "nenhum": distribuicao.get(0, 0),
+    }
+
+
+_POLARIDADE_EM_PALAVRA = {"positiva": "elogio", "negativa": "crítica", "mista": "mista", "neutra": "neutra"}
+TITULO_AUDIOS_E_TAGS = "Áudios, tags e frases (conferência da classificação)"
+
+
+def audios_e_tags_markdown(agregacao: rel.Agregacao) -> str:
+    """Cada áudio contado com as tags que recebeu e a frase que levou a cada uma, para o Anexo técnico.
+
+    É a lista que a cliente usa para conferir a classificação automática
+    (reunião de dez/2026): uma linha por frase classificada, e a mesma frase
+    aparece em cada tag em que caiu. As frases vão como foram ditas, sem a
+    máscara do corpo; a fala de alerta crítico fica fora e o relatório a
+    traz só no bloco de alertas. Menção sem frase apontada sai com "—".
+    """
+    unidade_do_audio = {a.audio_id: a.unidade for a in agregacao.recorte}
+    contados = set(agregacao.contados)
+    frases: Dict[Tuple[int, str, str], List[rel.Trecho]] = {}
+    for rotulo, lista in agregacao.ocorrencias.items():
+        for _, trecho, _ in lista:
+            frases.setdefault((trecho.audio_id, rotulo, chave_rotulo(trecho.detalhe)), []).append(trecho)
+    mencoes_por_audio: Dict[int, List[rel.MencaoDoAudio]] = {}
+    for mencao in agregacao.mencoes:
+        if mencao.audio_id in contados:
+            mencoes_por_audio.setdefault(mencao.audio_id, []).append(mencao)
+    com_unidade = agregacao.por_unidade
+    linhas: List[List[str]] = []
+    for audio_id in sorted(contados, key=lambda i: agregacao.aliases.get(i, "")):
+        alias = agregacao.aliases.get(audio_id, str(audio_id))
+        unidade = unidade_do_audio.get(audio_id) or "—"
+        mencoes = mencoes_por_audio.get(audio_id, [])
+        if not mencoes:
+            linhas.append([alias, unidade, "—", "—", "Nenhuma tag: o áudio não tratou de tema da taxonomia."])
+            continue
+        usadas: Set[Tuple[int, str, str]] = set()
+        itens: List[Tuple[str, str, str, List[rel.Trecho]]] = []
+        for mencao in mencoes:
+            chave = (audio_id, mencao.rotulo, chave_rotulo(mencao.detalhe))
+            if chave in usadas:
+                continue
+            usadas.add(chave)
+            itens.append((mencao.rotulo, mencao.detalhe, mencao.polaridade, frases.get(chave, [])))
+        # Frase de uma tag do áudio cujo subtema não bate com o da menção: entra assim mesmo.
+        for chave, trechos in frases.items():
+            if chave[0] == audio_id and chave not in usadas:
+                usadas.add(chave)
+                itens.append((chave[1], trechos[0].detalhe, trechos[0].polaridade, trechos))
+        for rotulo, detalhe, polaridade, trechos in itens:
+            tag = rotulo if rotulo != OUTROS else "Outros (fora da taxonomia)"
+            if detalhe:
+                tag += " › " + _inicial_maiuscula(detalhe)
+            trechos = sorted(trechos, key=lambda t: t.linha)
+            if not trechos:
+                linhas.append([alias, unidade, tag, _POLARIDADE_EM_PALAVRA.get(polaridade, "—"), "—"])
+            for trecho in trechos:
+                if (trecho.audio_id, trecho.linha) in agregacao.falas_de_alerta:
+                    texto = "Fala de alerta crítico: fica fora desta lista e aparece só no bloco de alertas."
+                else:
+                    texto = "“{}”".format(rel._celula(trecho.fala)) + (
+                        " ({})".format(rel._tempo(trecho.inicio_s)) if trecho.inicio_s is not None else ""
+                    )
+                linhas.append([alias, unidade, tag, _POLARIDADE_EM_PALAVRA.get(trecho.polaridade, "—"), texto])
+    if not linhas:
+        return "Nenhum áudio contado no recorte."
+    cabecalho = ["Áudio", "Unidade", "Tag › subtema", "Polaridade", "Frase"]
+    if not com_unidade:
+        cabecalho.pop(1)
+        linhas = [linha[:1] + linha[2:] for linha in linhas]
+    return (
+        "Uma linha por frase classificada: a mesma frase aparece em cada tag em que caiu, e um áudio pode ter "
+        "várias tags. As frases estão como foram ditas, sem máscara, para a conferência da classificação.\n\n"
+        + rel._tabela(cabecalho, linhas)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -748,16 +917,16 @@ GRUPOS_DA_MATRIZ = {
     FORCA: (
         "Críticas ditas com força",
         "Críticas ditas com a voz mais carregada que o habitual do projeto, com tom mais negativo ou mais "
-        "energia: risco de detração ativa.",
+        "energia.",
     ),
     RESIGNACAO: (
         "Críticas ditas com resignação",
-        "Críticas ditas com menos energia na voz que o habitual do projeto: risco de abandono silencioso.",
+        "Críticas ditas com menos energia na voz que o habitual do projeto.",
     ),
     SEM_ENTUSIASMO: (
         "Elogios ditos sem entusiasmo",
-        "Elogios no texto com o tom de voz mais negativo que o habitual do projeto: elogio protocolar, "
-        "a investigar como insatisfação não dita.",
+        "Elogios no texto com o tom de voz mais negativo que o habitual do projeto: as palavras elogiam, "
+        "e a voz não acompanha.",
     ),
 }
 
@@ -944,7 +1113,6 @@ def _matriz(agregacao: rel.Agregacao, capitulos: Sequence["_Capitulo"], trechos:
             "fora_da_tabela": len(todas) - len(mostradas),
             "voz_no_grupo": None,
             "perfil": "",
-            "acao": "",
         })
     return {"avaliavel": True, "por_tema": True, "grupos": grupos}
 
@@ -1008,6 +1176,11 @@ def notas_metodologicas(agregacao: rel.Agregacao) -> List[str]:
         "menos de 20, vale como variação observada, e não como tendência.",
         "Os subcapítulos reúnem os subtemas que a IA identificou dentro de cada tema; o respondente conta uma "
         "vez no subcapítulo, mesmo que tenha citado mais de um subtema dele.",
+        "Termômetro de Experiência: junta o que foi dito e o tom de voz, com o mesmo peso. Cada respondente "
+        "entra com a média das suas falas; a partir de +0,2 conta como Saúde, até -0,2 como Oportunidade de "
+        "melhoria, e entre os dois como Neutro. Quem não tem leitura de voz entra pelo texto. A mesma régua "
+        "vale nos temas, lida só nas falas do tema. Não se compara com o Termômetro das análises anteriores a "
+        "dez/2026, que media só o texto.",
         "Nas falas críticas, nomes de pessoas e dados pessoais e financeiros foram trocados por marcas como "
         "[funcionário] e [valor].",
         "As tabelas de voz, o índice combinado, as divergências entre voz e texto e as médias por áudio "
@@ -1078,6 +1251,8 @@ def montar_relatorio(
             "neutros": termometro.neutros,
             "negativos": termometro.negativos,
             "avaliaveis": termometro.respondentes,
+            "base": termometro.base,
+            "so_texto": termometro.so_texto,
             "leitura": "",
         },
         "como_ler": [
@@ -1097,6 +1272,7 @@ def montar_relatorio(
             for c in capitulos
         ],
         "sem_mencao": [rotulo for rotulo in agregacao.sem_mencao if rotulo not in alertas],
+        "assuntos": assuntos_por_audio(capitulos, agregacao.contados),
         "capitulos": [c.documento for c in capitulos],
         "trechos": trechos.documento,
         "transversais": [],
@@ -1166,7 +1342,16 @@ def markdown_do_relatorio(documento: dict) -> str:
     if documento.get("resumo"):
         partes.append(documento["resumo"])
     termometro = documento["termometro"]
-    if termometro.get("nota") is not None:
+    if termometro.get("nota") is not None and termometro.get("base") == rel.BASE_TEXTO_E_VOZ:
+        avaliaveis = termometro.get("avaliaveis", 0)
+        partes.append("**Termômetro de Experiência** (texto e voz): {} (de -5 a +5) · {}.".format(
+            "{:+d}".format(termometro["nota"]) if termometro["nota"] else "0",
+            texto_das_fatias(
+                {SAUDE: termometro.get("positivos", 0), NEUTRO: termometro.get("neutros", 0),
+                 OPORTUNIDADE: termometro.get("negativos", 0)}, avaliaveis,
+            ),
+        ))
+    elif termometro.get("nota") is not None:
         partes.append("**Termômetro de Experiência:** {} (de -5 a +5) · {} positivos, {} neutros e {} negativos.".format(
             "{:+d}".format(termometro["nota"]) if termometro["nota"] else "0",
             termometro.get("positivos", 0), termometro.get("neutros", 0), termometro.get("negativos", 0),
@@ -1181,6 +1366,8 @@ def markdown_do_relatorio(documento: dict) -> str:
         ))
 
     partes.append("## Visão geral dos temas")
+    if documento.get("assuntos"):
+        partes.append(texto_dos_assuntos(documento["assuntos"], cab["respondentes"]))
     partes.append(rel._tabela(
         ["Capítulo", "Tema", "Respondentes", "Polaridades"],
         (
@@ -1205,6 +1392,8 @@ def markdown_do_relatorio(documento: dict) -> str:
         if cap.get("selo"):
             ficha.append(cap["selo"])
         partes.append(" · ".join(ficha))
+        if cap.get("fatias"):
+            partes.append("Texto e voz: " + texto_das_fatias(cap["fatias"], cap["respondentes"]) + ".")
         if cap["voz"].get("frase"):
             partes.append("Voz: " + cap["voz"]["frase"] + ".")
         elif not cap["voz"].get("avaliavel"):
@@ -1255,7 +1444,7 @@ def markdown_do_relatorio(documento: dict) -> str:
 
     reclamacoes = documento.get("reclamacoes") or {}
     if reclamacoes.get("itens") or reclamacoes.get("isoladas"):
-        partes.append("## Reclamações e feedbacks negativos")
+        partes.append("## " + TITULO_OPORTUNIDADES)
         if reclamacoes.get("abertura"):
             partes.append(reclamacoes["abertura"])
         for item in reclamacoes.get("itens", []):
@@ -1287,6 +1476,40 @@ def markdown_do_relatorio(documento: dict) -> str:
         partes.append("## Notas metodológicas")
         partes.append("\n".join("- " + nota for nota in documento["notas"]))
     return "\n\n".join(p for p in partes if p) + "\n"
+
+
+def texto_dos_assuntos(assuntos: dict, respondentes: int) -> str:
+    """A linha de abertura da visão geral: áudios, assuntos e quantos assuntos por áudio."""
+    audios = assuntos.get("audios", 0)
+    if not audios:
+        return ""
+    texto = "{} ({}) trouxeram {} nesta análise. Cada áudio tratou, em média, de {}, e no máximo de {}.".format(
+        rel._plural(respondentes, "respondente", "respondentes"),
+        rel._plural(audios, "áudio contado", "áudios contados"),
+        rel._plural(assuntos.get("assuntos", 0), "assunto", "assuntos"),
+        rel._plural_decimal(assuntos.get("media_por_audio", 0.0), "assunto", "assuntos"),
+        assuntos.get("maximo", 0),
+    )
+    distribuicao = distribuicao_dos_assuntos(assuntos)
+    if distribuicao:
+        texto += " " + distribuicao
+    return texto
+
+
+def distribuicao_dos_assuntos(assuntos: dict) -> str:
+    return graficos.distribuicao_dos_assuntos(assuntos)
+
+
+ROTULOS_DAS_FATIAS = {SAUDE: "Saúde", NEUTRO: "Neutro", OPORTUNIDADE: "Oportunidade de melhoria"}
+
+
+def texto_das_fatias(fatias: Dict[str, int], total: int) -> str:
+    """"Saúde 7 de 10 (70%) · Neutro 2 de 10 (20%) · Oportunidade de melhoria 1 de 10 (10%)"."""
+    return " · ".join(
+        "{} {} de {} ({}%)".format(ROTULOS_DAS_FATIAS[nome], fatias.get(nome, 0), total,
+                                   rel._percentual(fatias.get(nome, 0), total))
+        for nome in FATIAS
+    )
 
 
 def _matriz_md(documento: dict) -> List[str]:

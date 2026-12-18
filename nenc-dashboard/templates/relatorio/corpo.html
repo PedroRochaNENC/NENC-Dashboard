@@ -21,7 +21,12 @@
       <div>{{ termometro.nota|medidor(190) }}</div>
       <div>
         <span class="rotulo">Termômetro de Experiência</span>
+        {% if fatias_do_termometro %}
+        <div class="fatias">{{ fatias_do_termometro|barra_fatias(220, 9) }}</div>
+        <p class="contagem">{{ fatias_do_termometro|texto_fatias }}. Junta o que foi dito e o tom de voz, com o mesmo peso.{% if termometro.so_texto %} {{ termometro.so_texto }} sem leitura de voz, {{ "contado" if termometro.so_texto == 1 else "contados" }} pelo texto.{% endif %}</p>
+        {% else %}
         <p class="contagem">{{ termometro.positivos }} positivos · {{ termometro.neutros }} neutros · {{ termometro.negativos }} negativos, entre {{ termometro.avaliaveis }} respondentes com nota do texto.</p>
+        {% endif %}
         <p>{{ termometro.leitura }}</p>
       </div>
     </div>
@@ -40,6 +45,12 @@
 
   <section id="visao-geral">
     <h2 class="secao">Visão geral dos temas</h2>
+    {% if assuntos and assuntos.audios %}
+    <p class="assuntos"><strong>{{ cabecalho.respondentes }} {{ "respondente" if cabecalho.respondentes == 1 else "respondentes" }} ({{ assuntos.audios }} {{ "áudio contado" if assuntos.audios == 1 else "áudios contados" }})</strong> trouxeram <strong>{{ assuntos.assuntos }} {{ "assunto" if assuntos.assuntos == 1 else "assuntos" }}</strong>. Um áudio pode tratar de vários: cada um tratou, em média, de {{ assuntos.media_por_audio|decimal }} {{ "assunto" if assuntos.media_por_audio == 1 else "assuntos" }}, e no máximo de {{ assuntos.maximo }}.
+      {%- set distribuicao = assuntos|distribuicao_dos_assuntos %}
+      {%- if distribuicao %} <span class="legenda-pol">{{ distribuicao }}</span>{% endif %}
+      A lista de cada áudio, com as tags e as frases, está no Anexo técnico.</p>
+    {% endif %}
     <table class="visao">
       <thead><tr><th>Tema</th><th>Respondentes</th><th>Composição</th><th>O que disseram</th></tr></thead>
       <tbody>

@@ -23,7 +23,8 @@ RAIZ = Path(__file__).resolve().parent.parent
 PASTA_TEMPLATES = RAIZ / "templates" / "relatorio"
 PASTA_STATIC = RAIZ / "static"
 
-TITULO_RECLAMACOES = "Reclamações e feedbacks negativos"
+# Era "Reclamações e feedbacks negativos" até dez/2026: o nome casa com a fatia do Termômetro.
+TITULO_RECLAMACOES = "Oportunidades de melhoria"
 _LARGURA_MAXIMA_DA_BARRA = 150.0
 _LARGURA_MINIMA_DA_BARRA = 14.0
 _CABECALHO_MAXIMO = 70
@@ -58,6 +59,25 @@ _ETIQUETAS_DE_VOZ = {
 
 def _etiqueta_voz(chave: Optional[str]) -> str:
     return _ETIQUETAS_DE_VOZ.get(chave or "", "")
+
+
+def _decimal(valor: Optional[float]) -> str:
+    """2,4 e 3: uma casa, com vírgula, sem ",0"."""
+    if valor is None:
+        return ""
+    texto = "{:.1f}".format(valor).replace(".", ",")
+    return texto[:-2] if texto.endswith(",0") else texto
+
+
+def _fatias_do_termometro(termometro: Dict[str, Any]) -> Optional[Dict[str, int]]:
+    """As três fatias do Termômetro de texto e voz; None no Termômetro antigo, que media só o texto."""
+    if termometro.get("base") != "texto_e_voz" or termometro.get("nota") is None:
+        return None
+    return {
+        "saude": termometro.get("positivos", 0),
+        "neutro": termometro.get("neutros", 0),
+        "oportunidade": termometro.get("negativos", 0),
+    }
 
 
 def _rotulo_polaridade(polaridade: str) -> str:
@@ -114,6 +134,10 @@ def _ambiente() -> Environment:
         "etiqueta_voz": _etiqueta_voz,
         "polaridades_em_palavras": graficos.texto_polaridades,
         "barra_polaridade": graficos.barra_polaridade,
+        "barra_fatias": graficos.barra_fatias,
+        "texto_fatias": graficos.texto_fatias,
+        "distribuicao_dos_assuntos": graficos.distribuicao_dos_assuntos,
+        "decimal": _decimal,
         "medidor": graficos.medidor,
         "referencias": _referencias,
         "referencias_de_capitulo": _referencias,
@@ -233,6 +257,8 @@ def _contexto(relatorio: Dict[str, Any]) -> Dict[str, Any]:
         "alertas": relatorio["alertas"],
         "resumo": relatorio["resumo"],
         "termometro": relatorio["termometro"],
+        "fatias_do_termometro": _fatias_do_termometro(relatorio["termometro"]),
+        "assuntos": relatorio.get("assuntos") or {},
         "como_ler": relatorio["como_ler"],
         "visao_geral": _visao_geral(relatorio),
         "sem_mencao": relatorio["sem_mencao"],

@@ -5,19 +5,21 @@ Recebe o documento que prosodia_capitulos monta, com os campos da IA vazios,
 e os preenche:
 
 1. uma chamada por capítulo, em paralelo, com a evidência só do tema: o que
-   foi dito e a crítica de cada subcapítulo, as falas escolhidas por id, e a
-   hipótese e a recomendação (ou o que acompanhar) que o destino do capítulo
-   permite;
+   foi dito e a crítica de cada subcapítulo e as falas escolhidas por id;
 2. a verificação do capítulo (§7) e, se ela acha erro, uma segunda chamada só
    daquele capítulo, com os problemas na mensagem;
 3. uma chamada de síntese com os capítulos prontos: Resumo, leitura do
-   Termômetro, leituras transversais, abertura das reclamações e leitura da
-   Matriz, também verificada.
+   Termômetro, abertura das oportunidades de melhoria e perfil de cada grupo
+   da Matriz, também verificada.
+
+Desde a reunião com a Smart Fit de dez/2026, o relatório interpreta os áudios
+e não recomenda: hipótese, recomendação, "o que acompanhar", leituras
+transversais e a ação de cada grupo da Matriz saíram. A ação operacional é da
+cliente. A verificação recusa texto que prescreve (_PRESCRICAO).
 
 O código decide o que a IA pode escrever e descarta o resto: fala fora das
-candidatas, recomendação onde a faixa não deixa, referência a subcapítulo de
-outro capítulo. O que sobra de problema vai para `problemas`, que a página
-mostra e o PDF não.
+candidatas, referência a subcapítulo de outro capítulo. O que sobra de
+problema vai para `problemas`, que a página mostra e o PDF não.
 
 A IA entra por `gerar(**kwargs) -> dict`, como em prosodia_relatorio, com
 `schema` nos kwargs e o objeto já lido em "json" (ai_provider.generate_analysis).
@@ -36,19 +38,23 @@ from utils import prosodia_relatorio as rel
 
 GerarTexto = Callable[..., dict]
 
-DRIVERS = ("Retenção", "Aquisição", "Custo operacional", "Reputação")
-TIPOS_DE_RECOMENDACAO = ("Higiene", "Encantamento")
-
 # Limites de redação (§5.3), com folga: passar deles é aviso, não erro.
 MAX_PALAVRAS_DITO = 45
-MAX_PALAVRAS_HIPOTESE = 40
-MAX_PALAVRAS_RECOMENDACAO = 50
 _FOLGA = 1.2
 
 _VOZ_TECNICA = re.compile(r"\b(val[êe]ncia|ativa[çc][ãa]o|habitual|pitch|loudness|arousal|domin[âa]ncia)\b", re.IGNORECASE)
 # "5/13", e também "5 de 13" e "5 dos 13": a IA trocou a barra pelas palavras
 # para citar uma fração que a verificação recusava.
 _FRACAO = re.compile(r"(?<![\d/])(\d+)\s*(?:/|\bde\b|\bdos\b|\bdas\b)\s*(\d+)(?![\d/])", re.IGNORECASE)
+# Texto que prescreve ação: o relatório interpreta, e a ação é da cliente (dez/2026).
+_PRESCRICAO = re.compile(
+    r"\b(recomend\w*|sugerimos|sugere-se|deve(?:m|ria|riam)?|é preciso|é necessário|convém|"
+    r"prioridade|prioritári\w*|ação priorit\w*|plano de ação|"
+    # "áreas a serem observadas" e "a investigar": orientação disfarçada de descrição (relatório de 18/12/2026).
+    r"a ser(?:em)? (?:observad|acompanhad|investigad|monitorad|tratad|avaliad|melhorad|corrigid|revist)\w*|"
+    r"a (?:observar|investigar|acompanhar|monitorar)|merecem? atenção)\b",
+    re.IGNORECASE,
+)
 _ENCHIMENTO = (
     "sem destaque em relação aos demais relatos",
     "os respondentes destacam",
@@ -71,10 +77,6 @@ def _objeto(propriedades: dict) -> dict:
     return {"type": "object", "additionalProperties": False, "required": list(propriedades), "properties": propriedades}
 
 
-def _anulavel(esquema: dict) -> dict:
-    return {"anyOf": [esquema, {"type": "null"}]}
-
-
 ESQUEMA_CAPITULO = _objeto({
     "texto": _TEXTO,
     "falas": _IDS,
@@ -82,25 +84,11 @@ ESQUEMA_CAPITULO = _objeto({
         "type": "array",
         "items": _objeto({"id": _TEXTO, "o_que_foi_dito": _TEXTO, "critica": _TEXTO, "falas": _IDS}),
     },
-    "hipotese": _anulavel(_objeto({"texto": _TEXTO, "como_validar": _TEXTO, "apoia_em": _IDS})),
-    "recomendacao": _anulavel(_objeto({
-        "tipo": {"type": "string", "enum": list(TIPOS_DE_RECOMENDACAO)},
-        "driver": {"type": "string", "enum": list(DRIVERS)},
-        "area": _TEXTO,
-        "texto": _TEXTO,
-        "como_medir": _TEXTO,
-        "responde_a": _IDS,
-    })),
-    "acompanhar": _anulavel(_objeto({"texto": _TEXTO, "como_investigar": _TEXTO, "porque": _IDS})),
 })
 
 ESQUEMA_SINTESE = _objeto({
     "resumo": _TEXTO,
     "termometro": _TEXTO,
-    "transversais": {
-        "type": "array",
-        "items": _objeto({"texto": _TEXTO, "como_validar": _TEXTO, "capitulos": _IDS}),
-    },
     "abertura_reclamacoes": _TEXTO,
     "matriz": {
         "type": "array",
@@ -108,44 +96,9 @@ ESQUEMA_SINTESE = _objeto({
         "items": _objeto({
             "chave": {"type": "string", "enum": list(capitulos_mod.CHAVES_DA_MATRIZ) + ["vinculo", "risco"]},
             "perfil": _TEXTO,
-            "acao": _TEXTO,
         }),
     },
 })
-
-
-# ---------------------------------------------------------------------------
-# Destino do capítulo
-# ---------------------------------------------------------------------------
-
-@dataclass(frozen=True)
-class Destino:
-    """O que o capítulo pode levar, pela faixa e pela leitura exploratória (§3.2)."""
-
-    hipotese: bool
-    recomendacao: bool
-    acompanhar: bool
-    investigar: bool
-
-    def texto(self) -> str:
-        if self.recomendacao:
-            return ("Capítulo em padrão: escreva a hipótese (opcional) e a recomendação. "
-                    "\"acompanhar\" deve ser null.")
-        if self.acompanhar:
-            titulo = "O que acompanhar e investigar" if self.investigar else "O que acompanhar"
-            return ("Capítulo sem recomendação: escreva a hipótese (opcional) e \"{}\" no campo acompanhar. "
-                    "\"recomendacao\" deve ser null.".format(titulo))
-        return "Este capítulo não leva hipótese, recomendação nem \"o que acompanhar\": os três são null."
-
-
-def destino(documento: dict, capitulo: dict) -> Destino:
-    exploratoria = bool(documento["cabecalho"].get("exploratoria"))
-    faixa = capitulo.get("faixa")
-    if capitulo.get("tipo") == "outros" or faixa in (rel.MENCAO_ISOLADA, ""):
-        return Destino(False, False, False, False)
-    if faixa == rel.PADRAO and not exploratoria:
-        return Destino(True, True, False, False)
-    return Destino(True, False, True, exploratoria)
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +166,7 @@ def _falas_candidatas(documento: dict, capitulo: dict) -> str:
 def mensagem_do_capitulo(
     documento: dict, capitulo: dict, contexto: str = "", fichas: Optional[Dict[str, str]] = None
 ) -> str:
-    """A mensagem de uma chamada de capítulo: ficha, subcapítulos, falas, fichas de contexto e destino."""
+    """A mensagem de uma chamada de capítulo: ficha, subcapítulos, falas, fichas de contexto e tarefa."""
     aliases = {documento["trechos"][i]["alias"] for i in capitulo.get("candidatas") or []}
     blocos_de_contexto = "\n\n".join(
         "### {}\n{}".format(alias, texto) for alias, texto in sorted((fichas or {}).items()) if alias in aliases
@@ -232,7 +185,6 @@ def mensagem_do_capitulo(
 
 
 def _tarefa(documento: dict, capitulo: dict) -> str:
-    alvo = destino(documento, capitulo)
     if capitulo.get("faixa") == rel.MENCAO_ISOLADA:
         corpo = ("Capítulo de menção isolada: escreva \"texto\" (um parágrafo com o que foi dito) e escolha "
                  "até duas falas em \"falas\", de áudios diferentes; havendo elogio e crítica, uma de cada. "
@@ -242,7 +194,7 @@ def _tarefa(documento: dict, capitulo: dict) -> str:
                  "(uma ou duas frases de abertura) e cada subcapítulo.")
     else:
         corpo = "Escreva cada subcapítulo. \"texto\" é \"\" e \"falas\" é []."
-    return corpo + " " + alvo.texto()
+    return corpo + " Não escreva hipótese de causa, recomendação nem o que a empresa deve fazer."
 
 
 def _cartao_do_capitulo(capitulo: dict) -> str:
@@ -262,9 +214,6 @@ def _cartao_do_capitulo(capitulo: dict) -> str:
         if (sub.get("critica") or {}).get("resumo"):
             linha += " Crítica: " + sub["critica"]["resumo"]
         linhas.append(linha)
-    for chave, rotulo in (("hipotese", "Hipótese"), ("recomendacao", "Recomendação"), ("acompanhar", "O que acompanhar")):
-        if capitulo.get(chave):
-            linhas.append("{}: {}".format(rotulo, capitulo[chave]["texto"]))
     return "\n".join(linhas)
 
 
@@ -274,11 +223,16 @@ def mensagem_da_sintese(documento: dict, contexto: str = "") -> str:
     if termometro.get("nota") is None:
         termo = "Não avaliável."
     else:
-        termo = "{} (de -5 a +5) · {} respondentes positivos, {} neutros e {} negativos, entre {} com nota.".format(
-            "{:+d}".format(termometro["nota"]) if termometro["nota"] else "0",
-            termometro.get("positivos", 0), termometro.get("neutros", 0), termometro.get("negativos", 0),
-            termometro.get("avaliaveis", 0),
+        termo = (
+            "{} (de -5 a +5), juntando o que foi dito e o tom de voz · {} respondentes em Saúde, {} em Neutro e "
+            "{} em Oportunidade de melhoria, entre {} com nota.".format(
+                "{:+d}".format(termometro["nota"]) if termometro["nota"] else "0",
+                termometro.get("positivos", 0), termometro.get("neutros", 0), termometro.get("negativos", 0),
+                termometro.get("avaliaveis", 0),
+            )
         )
+        if termometro.get("so_texto"):
+            termo += " {} sem leitura de voz, contados pelo texto.".format(termometro["so_texto"])
     reclamacoes = documento["reclamacoes"]
     ranking = "\n".join(
         "{}. {} (capítulo {}, origem {}) · {}/{} com crítica · {}{}".format(
@@ -316,10 +270,10 @@ def mensagem_da_sintese(documento: dict, contexto: str = "") -> str:
         prompts.bloco("Cabeçalho", "cabecalho", cabecalho),
         prompts.bloco("Termômetro de Experiência", "termometro", termo),
         prompts.bloco("Capítulos", "capitulos", "\n\n".join(_cartao_do_capitulo(c) for c in documento["capitulos"])),
-        prompts.bloco("Ranking das reclamações (ordem do sistema)", "reclamacoes", ranking),
+        prompts.bloco("Oportunidades de melhoria (ordem do sistema)", "reclamacoes", ranking),
         prompts.bloco("Matriz de Destaques", "matriz", grupos),
-        "## Tarefa\nEscreva o Resumo Executivo, a leitura do Termômetro, as leituras transversais, a abertura "
-        "das reclamações e a leitura de cada grupo da Matriz.",
+        "## Tarefa\nEscreva o Resumo Executivo, a leitura do Termômetro, a abertura das oportunidades de "
+        "melhoria e o perfil de cada grupo da Matriz. Não recomende ações nem escreva hipóteses de causa.",
     ]
     return "\n\n".join(partes)
 
@@ -330,14 +284,6 @@ def mensagem_da_sintese(documento: dict, contexto: str = "") -> str:
 
 def _limpa(texto) -> str:
     return " ".join(str(texto or "").split())
-
-
-def _ids_validos(ids: Iterable[str], validos: Sequence[str]) -> List[str]:
-    vistos: List[str] = []
-    for identificador in ids or []:
-        if identificador in validos and identificador not in vistos:
-            vistos.append(identificador)
-    return vistos
 
 
 def aplicar_capitulo(documento: dict, capitulo: dict, resposta: dict) -> Tuple[dict, List[str]]:
@@ -351,7 +297,6 @@ def aplicar_capitulo(documento: dict, capitulo: dict, resposta: dict) -> Tuple[d
     candidatas = list(cap.get("candidatas") or [])
     erros: List[str] = []
     subs = {s["id"]: s for s in cap.get("subcapitulos") or []}
-    alvo = destino(documento, cap)
 
     def falas_escolhidas(ids, limite: int) -> List[str]:
         escolhidas: List[str] = []
@@ -396,72 +341,20 @@ def aplicar_capitulo(documento: dict, capitulo: dict, resposta: dict) -> Tuple[d
     for faltando in sorted(set(subs) - vistos):
         erros.append("subcapítulo {} ficou sem texto".format(faltando))
 
-    def referencias(ids, campo: str) -> List[str]:
-        validos = _ids_validos(ids, list(subs))
-        for identificador in ids or []:
-            if identificador not in subs:
-                erros.append("{} aponta para {}, que não é subcapítulo deste capítulo".format(campo, identificador))
-        return validos
-
-    hipotese = resposta.get("hipotese")
-    cap["hipotese"] = None
-    if hipotese and alvo.hipotese:
-        apoia = referencias(hipotese.get("apoia_em"), "a hipótese")
-        if apoia and all(subs[s]["respondentes"] <= 2 for s in apoia):
-            erros.append("a hipótese se apoia só em subcapítulo com 1 ou 2 respondentes")
-        elif apoia:
-            cap["hipotese"] = {"texto": _limpa(hipotese.get("texto")), "como_validar": _limpa(hipotese.get("como_validar")),
-                               "apoia_em": apoia}
-    recomendacao = resposta.get("recomendacao")
-    cap["recomendacao"] = None
-    if recomendacao and alvo.recomendacao:
-        responde = referencias(recomendacao.get("responde_a"), "a recomendação") or list(subs)[:1]
-        cap["recomendacao"] = {
-            "tipo": recomendacao.get("tipo") if recomendacao.get("tipo") in TIPOS_DE_RECOMENDACAO else "Higiene",
-            "driver": _limpa(recomendacao.get("driver")),
-            "area": _limpa(recomendacao.get("area")),
-            "texto": _limpa(recomendacao.get("texto")),
-            "como_medir": _limpa(recomendacao.get("como_medir")),
-            "responde_a": responde,
-        }
-    elif recomendacao and not alvo.recomendacao:
-        erros.append("recomendação descartada: a faixa do capítulo não permite")
-    acompanhar = resposta.get("acompanhar")
-    cap["acompanhar"] = None
-    if acompanhar and alvo.acompanhar:
-        cap["acompanhar"] = {
-            "texto": _limpa(acompanhar.get("texto")),
-            "como_investigar": _limpa(acompanhar.get("como_investigar")),
-            "porque": referencias(acompanhar.get("porque"), "o que acompanhar") or list(subs)[:1],
-        }
-    elif alvo.acompanhar and not acompanhar:
-        erros.append("faltou \"o que acompanhar\"")
-    if alvo.recomendacao and not cap["recomendacao"]:
-        erros.append("faltou a recomendação")
+    # Análises anteriores a dez/2026 traziam hipótese, recomendação e "o que acompanhar".
+    for chave in ("hipotese", "recomendacao", "acompanhar"):
+        cap.pop(chave, None)
     return cap, erros
 
 
 def aplicar_sintese(documento: dict, resposta: dict) -> List[str]:
-    """Põe o texto da síntese no documento e devolve os avisos do que foi descartado.
-
-    Leitura transversal com um capítulo só sai sem pedir outra chamada: a
-    seção é opcional (§3.5).
-    """
+    """Põe o texto da síntese no documento e devolve os avisos do que foi descartado."""
     erros: List[str] = []
     documento["resumo"] = _limpa(resposta.get("resumo"))
     documento["termometro"]["leitura"] = (
         _limpa(resposta.get("termometro")) if documento["termometro"].get("nota") is not None else ""
     )
-    capitulos = {c["id"] for c in documento["capitulos"]}
-    transversais = []
-    for item in resposta.get("transversais") or []:
-        ids = _ids_validos(item.get("capitulos"), sorted(capitulos))
-        if len(ids) < 2:
-            erros.append("leitura transversal descartada: precisa de dois capítulos ou mais")
-            continue
-        transversais.append({"texto": _limpa(item.get("texto")), "como_validar": _limpa(item.get("como_validar")),
-                             "capitulos": ids})
-    documento["transversais"] = transversais[:3]
+    documento["transversais"] = []
     reclamacoes = documento["reclamacoes"]
     reclamacoes["abertura"] = _limpa(resposta.get("abertura_reclamacoes")) if (
         reclamacoes.get("itens") or reclamacoes.get("isoladas")
@@ -469,9 +362,9 @@ def aplicar_sintese(documento: dict, resposta: dict) -> List[str]:
     por_chave = {item.get("chave"): item for item in resposta.get("matriz") or []}
     for grupo in (documento.get("matriz") or {}).get("grupos", []):
         item = por_chave.get(grupo["chave"])
+        grupo.pop("acao", None)
         if item and grupo["linhas"]:
             grupo["perfil"] = _limpa(item.get("perfil"))
-            grupo["acao"] = _limpa(item.get("acao"))
     return erros
 
 
@@ -514,10 +407,6 @@ def _textos_do_capitulo(capitulo: dict) -> List[Tuple[str, str]]:
     for sub in capitulo.get("subcapitulos") or []:
         textos.append((sub["numero"] + " o que foi dito", sub.get("o_que_foi_dito") or ""))
         textos.append((sub["numero"] + " crítica", (sub.get("critica") or {}).get("resumo") or ""))
-    for chave, campos in (("hipotese", ("texto", "como_validar")), ("recomendacao", ("texto", "como_medir")),
-                          ("acompanhar", ("texto", "como_investigar"))):
-        bloco = capitulo.get(chave) or {}
-        textos.extend((chave, bloco.get(campo) or "") for campo in campos)
     return [(onde, texto) for onde, texto in textos if texto]
 
 
@@ -581,6 +470,10 @@ def verificar_capitulo(documento: dict, capitulo: dict, preservar: Sequence[str]
         termo = _VOZ_TECNICA.search(texto)
         if termo:
             erros.append("{}: usa o termo técnico \"{}\"".format(onde, termo.group()))
+        prescricao = _PRESCRICAO.search(texto)
+        if prescricao:
+            erros.append("{}: prescreve ação (\"{}\"); o relatório só descreve o que foi dito".format(
+                onde, prescricao.group()))
         minusculo = texto.casefold()
         for frase in _ENCHIMENTO:
             if frase in minusculo:
@@ -600,10 +493,6 @@ def verificar_capitulo(documento: dict, capitulo: dict, preservar: Sequence[str]
             avisos.append("{}: a crítica parece citar o nome de uma pessoa".format(sub["numero"]))
     if capitulo.get("faixa") == rel.MENCAO_ISOLADA and not capitulo.get("texto"):
         erros.append("falta o parágrafo do capítulo de menção isolada")
-    if capitulo.get("hipotese") and _palavras(capitulo["hipotese"]["texto"]) > MAX_PALAVRAS_HIPOTESE * _FOLGA:
-        avisos.append("a hipótese passa de {} palavras".format(MAX_PALAVRAS_HIPOTESE))
-    if capitulo.get("recomendacao") and _palavras(capitulo["recomendacao"]["texto"]) > MAX_PALAVRAS_RECOMENDACAO * _FOLGA:
-        avisos.append("a recomendação passa de {} palavras".format(MAX_PALAVRAS_RECOMENDACAO))
     return erros, avisos
 
 
@@ -616,9 +505,7 @@ def verificar_sintese(documento: dict, preservar: Sequence[str] = ()) -> Tuple[L
     aliases = {_numero_do_alias(l["alias"]) for g in (documento.get("matriz") or {}).get("grupos", []) for l in g["linhas"]}
     textos = [("resumo", documento.get("resumo") or ""), ("termômetro", documento["termometro"].get("leitura") or ""),
               ("abertura das reclamações", documento["reclamacoes"].get("abertura") or "")]
-    textos += [("leitura transversal", t["texto"]) for t in documento.get("transversais") or []]
-    textos += [("matriz", (g.get("perfil") or "") + " " + (g.get("acao") or ""))
-               for g in (documento.get("matriz") or {}).get("grupos", [])]
+    textos += [("matriz", g.get("perfil") or "") for g in (documento.get("matriz") or {}).get("grupos", [])]
     for onde, texto in textos:
         validas = fracoes | do_termometro if onde == "termômetro" else fracoes
         for parte, base in _FRACAO.findall(texto):
@@ -640,6 +527,10 @@ def verificar_sintese(documento: dict, preservar: Sequence[str] = ()) -> Tuple[L
         termo = _VOZ_TECNICA.search(texto)
         if termo:
             erros.append("{}: usa o termo técnico \"{}\"".format(onde, termo.group()))
+        prescricao = _PRESCRICAO.search(texto)
+        if prescricao:
+            erros.append("{}: prescreve ação (\"{}\"); o relatório só descreve o que foi dito".format(
+                onde, prescricao.group()))
         if _tem_nome(texto, sem_nomes):
             avisos.append("{}: parece citar o nome de uma pessoa".format(onde))
     if not documento.get("resumo"):

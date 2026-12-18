@@ -381,6 +381,14 @@ class PorTemaTests(_BancoDescartavel):
         self.assertEqual(analise["analysis_text"], resultado.relatorio.texto)
         self.assertIn("## 1. Atendimento", analise["analysis_text"])
         self.assertIn("## Apêndice técnico", analise["analysis_text"])
+        # A lista de áudios, tags e frases entra no anexo, antes das limitações que o fecham.
+        from utils import prosodia_capitulos as capitulos
+
+        texto_salvo = analise["analysis_text"]
+        lista = texto_salvo.index("#### " + capitulos.TITULO_AUDIOS_E_TAGS)
+        self.assertGreater(lista, texto_salvo.index("## Apêndice técnico"))
+        self.assertLess(lista, texto_salvo.index(geracao._TITULO_DAS_LIMITACOES))
+        self.assertEqual(texto_salvo.count(geracao._TITULO_DAS_LIMITACOES), 1)
         self.assertEqual(analise["temas"]["respondentes"], 3)
         self.assertEqual(sorted(prosodia_db.get_subtema_grupos(self.project_id)), [])
 

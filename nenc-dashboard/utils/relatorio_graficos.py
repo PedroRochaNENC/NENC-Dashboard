@@ -109,6 +109,54 @@ def barra_polaridade(polaridades: Dict[str, int], largura: float = 160, altura: 
     return Markup("".join(partes))
 
 
+# As fatias do Termômetro (texto e voz): Saúde à esquerda, Oportunidade de melhoria à
+# direita, com as cores do elogio e da crítica, e o Neutro listrado no meio.
+ORDEM_DAS_FATIAS = ("saude", "neutro", "oportunidade")
+ROTULO_DA_FATIA = {"saude": "Saúde", "neutro": "Neutro", "oportunidade": "Oportunidade de melhoria"}
+_COR_DA_FATIA = {"saude": "positiva", "neutro": "neutra", "oportunidade": "negativa"}
+
+
+def _pct(parte: int, total: int) -> int:
+    return int(math.floor(100 * parte / total + 0.5)) if total else 0
+
+
+def texto_fatias(fatias: Dict[str, int]) -> str:
+    """"Saúde 7 de 10 (70%) · Neutro 2 de 10 (20%) · Oportunidade de melhoria 1 de 10 (10%)"."""
+    total = sum(fatias.get(nome, 0) for nome in ORDEM_DAS_FATIAS)
+    return " · ".join(
+        "{} {} de {} ({}%)".format(ROTULO_DA_FATIA[nome], fatias.get(nome, 0), total, _pct(fatias.get(nome, 0), total))
+        for nome in ORDEM_DAS_FATIAS
+    )
+
+
+def distribuicao_dos_assuntos(assuntos: Dict[str, int]) -> str:
+    """"Com 1 assunto: 5 áudios · com 2: 2 áudios · com 3 ou mais: 3 áudios." ("" sem áudio).
+
+    A frase abre com "Com", e não com o número: "até 5. 1 assunto" lia como
+    uma frase cortada (relatório de 18/12/2026).
+    """
+    def audios(n: int) -> str:
+        return "{} {}".format(n, "áudio" if n == 1 else "áudios")
+
+    partes = [
+        "com {}: {}".format(rotulo, audios(assuntos[chave]))
+        for chave, rotulo in (("um", "1 assunto"), ("dois", "2"), ("tres_ou_mais", "3 ou mais"))
+        if assuntos.get(chave)
+    ]
+    if assuntos.get("nenhum"):
+        partes.append("sem assunto da taxonomia: {}".format(audios(assuntos["nenhum"])))
+    if not partes:
+        return ""
+    texto = " · ".join(partes) + "."
+    return texto[0].upper() + texto[1:]
+
+
+def barra_fatias(fatias: Dict[str, int], largura: float = 160, altura: float = 8) -> Markup:
+    """Barra empilhada das três fatias do Termômetro, na proporção dos respondentes."""
+    como_polaridade = {_COR_DA_FATIA[nome]: fatias.get(nome, 0) for nome in ORDEM_DAS_FATIAS}
+    return barra_polaridade(como_polaridade, largura, altura, descricao=texto_fatias(fatias))
+
+
 def _ponto(cx: float, cy: float, raio: float, angulo: float):
     radianos = math.radians(angulo)
     return cx + raio * math.cos(radianos), cy - raio * math.sin(radianos)

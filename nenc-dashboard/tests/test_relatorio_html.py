@@ -22,7 +22,7 @@ def _texto_visivel(html) -> str:
 
 class EsquemaTests(unittest.TestCase):
     def test_as_fixtures_seguem_o_esquema(self):
-        for nome in ("rede", "exploratorio"):
+        for nome in ("rede", "exploratorio", "rede_antiga", "exploratorio_antigo"):
             documento = getattr(exemplos, nome)()
             self.assertEqual(esquema.erros_do_esquema(documento), [], nome)
             self.assertEqual(esquema.erros_de_referencia(documento), [], nome)
@@ -38,7 +38,7 @@ class EsquemaTests(unittest.TestCase):
         self.assertTrue(any("t999" in erro for erro in esquema.erros_de_referencia(documento)))
 
     def test_hipotese_que_aponta_para_subcapitulo_inexistente_e_apontada(self):
-        documento = exemplos.rede()
+        documento = exemplos.rede_antiga()
         documento["capitulos"][0]["hipotese"]["apoia_em"] = ["c9.s9"]
         self.assertTrue(any("c9.s9" in erro for erro in esquema.erros_de_referencia(documento)))
 
@@ -99,6 +99,53 @@ class GraficosTests(unittest.TestCase):
         self.assertNotIn("<b>", svg)
 
 
+class TermometroTests(unittest.TestCase):
+    def test_capa_e_resumo_mostram_as_tres_fatias_de_texto_e_voz(self):
+        html = relatorio_html.documento_html(exemplos.rede())
+        texto = _texto_visivel(html)
+        fatias = "Saúde 22 de 61 (36%) · Neutro 18 de 61 (30%) · Oportunidade de melhoria 21 de 61 (34%)"
+        self.assertEqual(texto.count(fatias), 2)
+        self.assertIn("Junta o que foi dito e o tom de voz", texto)
+        self.assertIn("4 respondentes sem leitura de voz entraram pelo texto", texto)
+        self.assertNotIn("positivos ·", texto)
+        self.assertIn('class="fatias"', html.split('<nav class="indice">')[0])
+
+    def test_analise_antiga_mantem_o_termometro_de_texto(self):
+        texto = _texto_visivel(relatorio_html.documento_html(exemplos.rede_antiga()))
+        self.assertIn("22 positivos · 18 neutros · 21 negativos", texto)
+        self.assertIn("Mede o que foi dito", texto)
+        self.assertNotIn("Saúde", texto)
+
+    def test_capitulo_mostra_polaridade_e_fatias_lado_a_lado(self):
+        html = str(relatorio_html.corpo_html(exemplos.rede(), com_css=False))
+        c1 = _texto_visivel(html[html.index('id="c1"'):html.index('id="c2"')])
+        self.assertIn("O que foi dito", c1)
+        self.assertIn("Texto e voz", c1)
+        self.assertIn("Saúde", c1)
+
+    def test_visao_geral_diz_quantos_assuntos_por_audio(self):
+        texto = _texto_visivel(relatorio_html.corpo_html(exemplos.rede(), com_css=False))
+        self.assertIn("64 respondentes (71 áudios contados) trouxeram 7 assuntos", texto)
+        self.assertIn("cada um tratou, em média, de 1,8 assuntos, e no máximo de 4.", texto)
+        self.assertIn("Com 1 assunto: 35 áudios · com 2: 22 áudios · com 3 ou mais: 12 áudios", texto)
+        self.assertNotIn("até 4. 1", texto)
+
+    def test_matriz_nova_nao_fala_em_risco(self):
+        texto = _texto_visivel(relatorio_html.corpo_html(exemplos.rede(), com_css=False))
+        self.assertNotIn("risco de", texto)
+        self.assertIn("Anexo técnico", texto)
+
+    def test_ordem_das_oportunidades_nao_fala_em_prioridade_de_acao_como_criterio(self):
+        texto = _texto_visivel(relatorio_html.corpo_html(exemplos.rede(), com_css=False))
+        self.assertIn("não uma ordem de prioridade de ação", texto)
+
+    def test_barra_das_fatias(self):
+        svg = str(graficos.barra_fatias({"saude": 7, "neutro": 2, "oportunidade": 1}, 100, 8))
+        self.assertIn("Saúde 7 de 10 (70%)", svg)
+        self.assertIn(graficos.COR_POLARIDADE["positiva"], svg)
+        self.assertIn(graficos.COR_POLARIDADE["negativa"], svg)
+
+
 class DocumentoTests(unittest.TestCase):
     def setUp(self):
         self.rede = exemplos.rede()
@@ -107,9 +154,10 @@ class DocumentoTests(unittest.TestCase):
     def test_ordem_da_spec(self):
         html = relatorio_html.documento_html(self.rede)
         marcas = ['class="capa"', 'class="indice"', 'id="alertas"', 'id="resumo"', 'id="visao-geral"',
-                  'id="c1"', 'id="c7"', 'id="transversais"', 'id="reclamacoes"', 'id="notas"']
+                  'id="c1"', 'id="c7"', 'id="reclamacoes"', 'id="notas"']
         posicoes = [html.index(marca) for marca in marcas]
         self.assertEqual(posicoes, sorted(posicoes))
+        self.assertNotIn('id="transversais"', html)
 
     def test_o_corpo_do_app_nao_traz_capa_nem_indice_e_leva_o_css(self):
         corpo = str(relatorio_html.corpo_html(self.rede))
@@ -134,8 +182,21 @@ class DocumentoTests(unittest.TestCase):
         for destino in re.findall(r'href="#([^"]+)"', html):
             self.assertIn('id="{}"'.format(destino), html, destino)
 
-    def test_capitulo_por_faixa(self):
+    def test_capitulo_por_faixa_sem_hipotese_nem_recomendacao(self):
         html = str(relatorio_html.corpo_html(self.rede, com_css=False))
+        c1 = html[html.index('id="c1"'):html.index('id="c2"')]
+        c5 = html[html.index('id="c5"'):html.index('id="c6"')]
+        self.assertIn('class="ficha"', c1)
+        self.assertIn("capitulo--curto", c5)
+        self.assertNotIn('class="ficha"', c5)
+        for cartao in ('cartao--recomendacao"', 'cartao--hipotese"', 'cartao--acompanhar"'):
+            self.assertNotIn(cartao, html)
+        texto = _texto_visivel(html)
+        for palavra in ("Recomendação", "Hipótese", "O que acompanhar", "Ação:", "Leitura transversal"):
+            self.assertNotIn(palavra, texto)
+
+    def test_analise_antiga_ainda_mostra_os_cartoes_dela(self):
+        html = str(relatorio_html.corpo_html(exemplos.rede_antiga(), com_css=False))
         c1 = html[html.index('id="c1"'):html.index('id="c2"')]
         c4 = html[html.index('id="c4"'):html.index('id="c5"')]
         c5 = html[html.index('id="c5"'):html.index('id="c6"')]
@@ -147,8 +208,8 @@ class DocumentoTests(unittest.TestCase):
         for cartao in ('cartao--recomendacao"', 'cartao--hipotese"', 'cartao--acompanhar"', 'class="ficha"'):
             self.assertNotIn(cartao, c5)
 
-    def test_leitura_exploratoria_nao_tem_recomendacao(self):
-        html = str(relatorio_html.documento_html(self.exploratorio))
+    def test_leitura_exploratoria_antiga_nao_tem_recomendacao(self):
+        html = str(relatorio_html.documento_html(exemplos.exploratorio_antigo()))
         self.assertNotIn('class="cartao cartao--recomendacao"', html)
         self.assertIn("O que acompanhar e investigar", html)
         self.assertIn("Leitura exploratória", html)
@@ -167,9 +228,14 @@ class DocumentoTests(unittest.TestCase):
 
     def test_numeracao_das_secoes_depois_dos_capitulos(self):
         html = str(relatorio_html.corpo_html(self.rede, com_css=False))
+        self.assertNotIn("Leituras transversais", html)
+        self.assertIn('<span class="num">8</span> Oportunidades de melhoria', html)
+        self.assertNotIn("Reclamações e feedbacks negativos", html)
+
+    def test_analise_antiga_com_transversais_numera_as_duas_secoes(self):
+        html = str(relatorio_html.corpo_html(exemplos.rede_antiga(), com_css=False))
         self.assertIn('<span class="num">8</span> Leituras transversais', html)
-        self.assertNotIn("Leituras transversais e Matriz", html)
-        self.assertIn('<span class="num">9</span> Reclamações e feedbacks negativos', html)
+        self.assertIn('<span class="num">9</span> Oportunidades de melhoria', html)
 
     def test_a_matriz_vem_depois_da_visao_geral_e_antes_dos_capitulos(self):
         html = str(relatorio_html.corpo_html(self.rede, com_css=False))
@@ -182,7 +248,7 @@ class DocumentoTests(unittest.TestCase):
         html = str(relatorio_html.corpo_html(self.exploratorio, com_css=False))
         self.assertIn('<h2 class="secao">Matriz de Destaques</h2>', html)
         self.assertNotIn('id="transversais"', html)
-        self.assertIn('<span class="num">7</span> Reclamações e feedbacks negativos', html)
+        self.assertIn('<span class="num">7</span> Oportunidades de melhoria', html)
         self.assertNotIn("Leitura transversal", html)
 
     def test_sem_transversais_nem_matriz_a_secao_some_e_as_reclamacoes_sobem(self):
@@ -191,7 +257,7 @@ class DocumentoTests(unittest.TestCase):
         html = relatorio_html.documento_html(documento)
         self.assertNotIn('id="transversais"', html)
         self.assertNotIn("Matriz de Destaques", html)
-        self.assertIn('<span class="num">7</span> Reclamações e feedbacks negativos', html)
+        self.assertIn('<span class="num">7</span> Oportunidades de melhoria', html)
 
     def test_unidade_so_aparece_em_relatorio_de_varias_unidades(self):
         rede = str(relatorio_html.corpo_html(self.rede, com_css=False))
@@ -215,7 +281,7 @@ class DocumentoTests(unittest.TestCase):
         documento = exemplos.exploratorio()
         documento["reclamacoes"] = {"abertura": "", "itens": [], "isoladas": []}
         html = str(relatorio_html.corpo_html(documento, com_css=False))
-        self.assertIn("Nenhuma reclamação ou feedback negativo nesta amostra.", html)
+        self.assertIn("Nenhuma crítica nesta amostra.", html)
 
     def test_grupo_vazio_da_matriz(self):
         html = str(relatorio_html.corpo_html(self.exploratorio, com_css=False))
@@ -255,13 +321,13 @@ class DocumentoTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;", html)
 
     def test_nada_de_markdown_vazando(self):
-        for nome in ("rede", "exploratorio"):
+        for nome in ("rede", "exploratorio", "rede_antiga", "exploratorio_antigo"):
             texto = _texto_visivel(relatorio_html.documento_html(getattr(exemplos, nome)()))
             for resto in ("**", "*Apoia", "*Como", "_Faixas", "*Perfil", "*Ação", "###"):
                 self.assertNotIn(resto, texto, "{}: {!r}".format(nome, resto))
 
     def test_o_texto_visivel_nao_usa_termos_tecnicos_de_voz(self):
-        for nome in ("rede", "exploratorio"):
+        for nome in ("rede", "exploratorio", "rede_antiga", "exploratorio_antigo"):
             texto = _texto_visivel(relatorio_html.documento_html(getattr(exemplos, nome)())).lower()
             for termo in ("valência", "ativação", "habitual", "pitch", "loudness"):
                 self.assertNotIn(termo, texto, "{}: {}".format(nome, termo))

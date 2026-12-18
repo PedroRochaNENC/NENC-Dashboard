@@ -8,6 +8,7 @@
       {{ chip_faixa(cap.faixa) }}
       <span class="pol">{{ cap.respondentes }}/{{ cap.total }} ({{ cap.respondentes|pct(cap.total) }}%)</span>
       {% if curto %}<span class="legenda-pol">{{ cap.polaridades|polaridades_em_palavras }}</span>{% endif %}
+      {% if curto and cap.fatias %}<span class="legenda-pol">Texto e voz: {{ cap.fatias|texto_fatias }}</span>{% endif %}
       {% if cap.selo %}<span class="chip chip--selo">{{ cap.selo }}</span>{% endif %}
     </div>
   </header>
@@ -19,8 +20,14 @@
     <div class="ficha">
       <div class="ficha-numeros">
         <p class="ficha-destaque"><strong>{{ cap.respondentes }}/{{ cap.total }}</strong> respondentes · {{ cap.respondentes|pct(cap.total) }}%</p>
+        <p class="rotulo-ficha">O que foi dito</p>
         {{ cap.polaridades|barra_polaridade(150, 9) }}
         <p class="legenda-pol">{{ cap.polaridades|polaridades_em_palavras }}</p>
+        {% if cap.fatias %}
+        <p class="rotulo-ficha">Texto e voz</p>
+        {{ cap.fatias|barra_fatias(150, 9) }}
+        <p class="legenda-pol">{{ cap.fatias|texto_fatias }}</p>
+        {% endif %}
         {% if cap.delta %}
         <p class="ficha-delta"><strong>Desde a análise anterior:</strong>
           {{ cap.delta.anteriores }} de {{ cap.delta.total_anteriores }} respondentes anteriores e
@@ -52,6 +59,7 @@
     {% if cap.demais %}<p class="sem-mencao">{{ cap.demais }}</p>{% endif %}
     {% if cap.demais_falas %}{{ falas(cap.demais_falas, trechos) }}{% endif %}
 
+    {#- Hipótese, recomendação e "o que acompanhar": só nas análises anteriores a dez/2026. -#}
     {% set segundo = cap.recomendacao or cap.acompanhar %}
     {% if cap.hipotese or segundo %}
     <div class="cartoes {{ 'cartoes--duplo' if (cap.hipotese and segundo) else '' }}">

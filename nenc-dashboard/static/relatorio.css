@@ -104,6 +104,8 @@
 .termometro-bloco .contagem { font-size: 8.5pt; color: var(--sec); margin: 0 0 1.6mm; }
 .termometro-bloco p { margin: 0 0 1.6mm; }
 .termometro-bloco p:last-child { margin-bottom: 0; }
+.fatias { margin: 0 0 1.4mm; line-height: 0; }
+.fatias svg { max-width: 100%; }
 
 /* ---------- Visão geral ---------- */
 
@@ -118,6 +120,10 @@ table.visao td.barra { width: 58mm; }
 table.visao td.pol { white-space: normal; font-weight: 400; color: var(--sec); font-size: 8.2pt; }
 table.visao tr { break-inside: avoid; }
 .sem-mencao { font-size: 8.5pt; color: var(--sec); }
+.assuntos { font-size: 9pt; color: var(--sec); margin: 0 0 3mm; }
+.assuntos strong { color: var(--ink); font-weight: 500; }
+.rotulo-ficha { font-size: 7pt; font-weight: 500; letter-spacing: .05em; text-transform: uppercase; color: var(--mut); margin: 2mm 0 0.8mm; }
+.rotulo-ficha:first-child { margin-top: 1.2mm; }
 
 /* ---------- Capítulo ---------- */
 
