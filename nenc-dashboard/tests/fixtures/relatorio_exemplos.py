@@ -84,6 +84,8 @@ def _no_formato_de_dezembro(documento: Dict, resumo: str, leitura: str, assuntos
     documento["transversais"] = []
     for grupo in documento["matriz"].get("grupos", []):
         grupo.pop("acao", None)
+        # Sem "risco de...": a descrição do grupo diz como foi dito, e não o que fazer.
+        grupo["descricao"] = grupo["descricao"].split(": risco")[0].rstrip(".") + "."
     documento["termometro"].update(base="texto_e_voz", so_texto=so_texto, leitura=leitura)
     documento["resumo"] = resumo
     documento["assuntos"] = assuntos

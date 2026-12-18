@@ -30,6 +30,7 @@ from utils import prosodia_mascara as mascara
 from utils import prosodia_relatorio as rel
 from utils import prosodia_signals as sinais
 from utils import relatorio_esquema as esquema
+from utils import relatorio_graficos as graficos
 from utils.prosodia_subtemas import OUTROS_ASSUNTOS, Consolidacao
 from utils.prosodia_temas import OUTROS, Taxonomia, chave_rotulo, juntar_polaridades
 
@@ -916,16 +917,16 @@ GRUPOS_DA_MATRIZ = {
     FORCA: (
         "Críticas ditas com força",
         "Críticas ditas com a voz mais carregada que o habitual do projeto, com tom mais negativo ou mais "
-        "energia: risco de detração ativa.",
+        "energia.",
     ),
     RESIGNACAO: (
         "Críticas ditas com resignação",
-        "Críticas ditas com menos energia na voz que o habitual do projeto: risco de abandono silencioso.",
+        "Críticas ditas com menos energia na voz que o habitual do projeto.",
     ),
     SEM_ENTUSIASMO: (
         "Elogios ditos sem entusiasmo",
-        "Elogios no texto com o tom de voz mais negativo que o habitual do projeto: elogio protocolar, "
-        "a investigar como insatisfação não dita.",
+        "Elogios no texto com o tom de voz mais negativo que o habitual do projeto: as palavras elogiam, "
+        "e a voz não acompanha.",
     ),
 }
 
@@ -1489,22 +1490,21 @@ def texto_dos_assuntos(assuntos: dict, respondentes: int) -> str:
     audios = assuntos.get("audios", 0)
     if not audios:
         return ""
-    texto = "{} ({}) trouxeram {} nesta análise; cada áudio tratou, em média, de {} (até {}).".format(
+    texto = "{} ({}) trouxeram {} nesta análise. Cada áudio tratou, em média, de {}, e no máximo de {}.".format(
         rel._plural(respondentes, "respondente", "respondentes"),
         rel._plural(audios, "áudio contado", "áudios contados"),
         rel._plural(assuntos.get("assuntos", 0), "assunto", "assuntos"),
         rel._plural_decimal(assuntos.get("media_por_audio", 0.0), "assunto", "assuntos"),
         assuntos.get("maximo", 0),
     )
-    partes = []
-    for chave, rotulo in (("um", "1 assunto"), ("dois", "2 assuntos"), ("tres_ou_mais", "3 ou mais")):
-        if assuntos.get(chave):
-            partes.append("{}: {}".format(rotulo, rel._plural(assuntos[chave], "áudio", "áudios")))
-    if assuntos.get("nenhum"):
-        partes.append("sem assunto da taxonomia: {}".format(rel._plural(assuntos["nenhum"], "áudio", "áudios")))
-    if partes:
-        texto += " " + " · ".join(partes) + "."
+    distribuicao = distribuicao_dos_assuntos(assuntos)
+    if distribuicao:
+        texto += " " + distribuicao
     return texto
+
+
+def distribuicao_dos_assuntos(assuntos: dict) -> str:
+    return graficos.distribuicao_dos_assuntos(assuntos)
 
 
 ROTULOS_DAS_FATIAS = {SAUDE: "Saúde", NEUTRO: "Neutro", OPORTUNIDADE: "Oportunidade de melhoria"}

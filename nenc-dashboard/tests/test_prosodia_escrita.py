@@ -324,6 +324,14 @@ class PrescricaoTests(_Base):
         erros, _ = escrita.verificar_sintese(self.doc, PRESERVAR)
         self.assertTrue(any("prescreve ação" in e for e in erros))
 
+    def test_disguised_guidance_is_an_error(self):
+        for frase in ("Essas menções indicam áreas específicas a serem observadas (capítulo 4).",
+                      "O atraso no estorno é um ponto a investigar (capítulo 3).",
+                      "A limpeza merece atenção (capítulo 2)."):
+            self.doc["resumo"] = frase
+            erros, _ = escrita.verificar_sintese(self.doc, PRESERVAR)
+            self.assertTrue(any("prescreve ação" in e for e in erros), frase)
+
     def test_description_passes(self):
         self.doc["resumo"] = "A máquina parada domina o capítulo 1 (8/12): o ciclo pago se perde no meio."
         erros, _ = escrita.verificar_sintese(self.doc, PRESERVAR)

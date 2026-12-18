@@ -49,7 +49,10 @@ _FRACAO = re.compile(r"(?<![\d/])(\d+)\s*(?:/|\bde\b|\bdos\b|\bdas\b)\s*(\d+)(?!
 # Texto que prescreve ação: o relatório interpreta, e a ação é da cliente (dez/2026).
 _PRESCRICAO = re.compile(
     r"\b(recomend\w*|sugerimos|sugere-se|deve(?:m|ria|riam)?|é preciso|é necessário|convém|"
-    r"prioridade|prioritári\w*|ação priorit\w*|plano de ação)\b",
+    r"prioridade|prioritári\w*|ação priorit\w*|plano de ação|"
+    # "áreas a serem observadas" e "a investigar": orientação disfarçada de descrição (relatório de 18/12/2026).
+    r"a ser(?:em)? (?:observad|acompanhad|investigad|monitorad|tratad|avaliad|melhorad|corrigid|revist)\w*|"
+    r"a (?:observar|investigar|acompanhar|monitorar)|merecem? atenção)\b",
     re.IGNORECASE,
 )
 _ENCHIMENTO = (
