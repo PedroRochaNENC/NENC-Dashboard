@@ -54,15 +54,15 @@ class PdfTests(unittest.TestCase):
 
     def test_reclamacoes_comecam_em_pagina_nova(self):
         ancoras = _paginas_das_ancoras(self.rede)
-        ultima_do_capitulo_7 = max(
-            numero for numero, pagina in enumerate(self.rede.pages, 1) if "transversais" in pagina.anchors
-        )
-        self.assertGreater(ancoras["reclamacoes"], ultima_do_capitulo_7)
+        # Sem as leituras transversais, as oportunidades vêm logo depois do capítulo 7 (Outros).
+        self.assertGreater(ancoras["reclamacoes"], ancoras["c7"])
+        pagina = self.rede.pages[ancoras["reclamacoes"] - 1]
+        self.assertFalse([a for a in pagina.anchors if a == "c7" or a.startswith("c7.")])
 
     def test_marcadores_do_pdf_cobrem_capitulos_e_subcapitulos(self):
         rotulos = [marcador[1] for pagina in self.rede.pages for marcador in pagina.bookmarks]
         for esperado in ("1 Equipamentos", "1.1 Máquina fora de serviço", "3 Pagamento", "7 Avaliação geral e outros assuntos",
-                         "9 Reclamações e feedbacks negativos"):
+                         "8 Oportunidades de melhoria"):
             self.assertIn(esperado, rotulos)
         self.assertNotIn("Lava Já — Voz do Cliente por QR Code", rotulos)
 

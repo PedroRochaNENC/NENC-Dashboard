@@ -1,13 +1,13 @@
 {% from "_macros.html" import chip_faixa, falas %}
-{#- Reclamações e feedbacks negativos (spec §3.6). -#}
+{#- Oportunidades de melhoria, antes "Reclamações e feedbacks negativos" (spec §3.6). -#}
 <section class="fechamento secao-nova" id="reclamacoes">
   <h1 class="secao"><span class="num">{{ secao_reclamacoes.numero }}</span> {{ secao_reclamacoes.titulo }}</h1>
 
   {% if reclamacoes.abertura %}<p class="resumo-texto" style="font-size: 10pt">{{ reclamacoes.abertura }}</p>{% endif %}
 
   {% if reclamacoes.itens %}
-  <p class="ordem-nota">Ordem: faixa do tema, número de respondentes críticos e, por último, a intensidade da voz.
-    Frequência e intensidade nem sempre apontam para o mesmo problema, por isso a intensidade aparece como etiqueta, e não entra numa nota única.</p>
+  <p class="ordem-nota">Ordem dos dados: primeiro as críticas de mais respondentes (pela faixa do tema e pelo número de respondentes), e, entre as que empatam, as ditas com a voz mais intensa.
+    É a ordem do que foi dito, e não uma ordem de prioridade de ação: a definição das ações é da empresa.</p>
   {% for item in reclamacoes.itens %}
   <div class="reclamacao">
     <div class="reclamacao-topo">
@@ -49,6 +49,6 @@
   {% endif %}
 
   {% if not reclamacoes.itens and not reclamacoes.isoladas %}
-  <p class="vazio">Nenhuma reclamação ou feedback negativo nesta amostra.</p>
+  <p class="vazio">Nenhuma crítica nesta amostra.</p>
   {% endif %}
 </section>

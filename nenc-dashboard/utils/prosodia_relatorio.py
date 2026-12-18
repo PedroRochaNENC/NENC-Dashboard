@@ -165,6 +165,14 @@ def _plural(n: int, singular: str, plural: str) -> str:
     return "{} {}".format(n, singular if n == 1 else plural)
 
 
+def _plural_decimal(valor: float, singular: str, plural: str) -> str:
+    """"1 assunto", "2,4 assuntos": uma casa decimal, com vírgula, sem ",0"."""
+    numero = "{:.1f}".format(valor).replace(".", ",")
+    if numero.endswith(",0"):
+        numero = numero[:-2]
+    return "{} {}".format(numero, singular if numero == "1" else plural)
+
+
 def _tempo(segundos: Optional[float]) -> str:
     """mm:ss, ou h:mm:ss passada a primeira hora; vazio sem tempo."""
     if segundos is None:
@@ -1024,6 +1032,12 @@ def _mencoes_do_audio(contados: Iterable[AudioDoProjeto], tipo: str) -> Tuple[Me
 # Termômetro
 # ---------------------------------------------------------------------------
 
+# O que o Termômetro mede: só o texto (relatório v2) ou o índice combinado de
+# texto e voz (relatório por tema, desde a reunião com a Smart Fit de dez/2026).
+BASE_TEXTO = "texto"
+BASE_TEXTO_E_VOZ = "texto_e_voz"
+
+
 @dataclass(frozen=True)
 class Termometro:
     respondentes: int = 0
@@ -1032,51 +1046,54 @@ class Termometro:
     positivos: int = 0
     neutros: int = 0
     negativos: int = 0
+    base: str = BASE_TEXTO
+    # Na base texto e voz: respondentes sem leitura de voz, que entram só pelo texto.
+    so_texto: int = 0
 
     @property
     def avaliavel(self) -> bool:
         return self.nota is not None
 
 
-def calcular_termometro(medias: Iterable[Optional[float]]) -> Termometro:
-    """Termômetro a partir da média do texto de cada respondente.
+def calcular_termometro(
+    medias: Iterable[Optional[float]], base: str = BASE_TEXTO, so_texto: int = 0
+) -> Termometro:
+    """Termômetro a partir do valor de cada respondente (a média do texto, ou o índice combinado).
 
     Cada respondente pesa igual: a média entre eles, com duas casas, × 5,
     arredondada (meio para longe do zero) e limitada a ±5. A conta parte da
     média já com duas casas, para fechar com o que o relatório mostra.
-    Respondente com média a partir de +0,2 é positivo, e até -0,2, negativo.
+    Respondente com valor a partir de +0,2 é positivo, e até -0,2, negativo.
     """
     medias = [m for m in medias if m is not None]
     if not medias:
-        return Termometro()
+        return Termometro(base=base)
     media = round(sum(medias) / len(medias), 2)
     bruto = round(media * ESCALA_TERMOMETRO, 2)
     nota = int(math.copysign(math.floor(abs(bruto) + 0.5), bruto))
     nota = max(-ESCALA_TERMOMETRO, min(ESCALA_TERMOMETRO, nota))
     positivos = sum(1 for m in medias if m >= LIMIAR_TEXTO)
     negativos = sum(1 for m in medias if m <= -LIMIAR_TEXTO)
-    return Termometro(len(medias), media, nota, positivos, len(medias) - positivos - negativos, negativos)
+    return Termometro(
+        len(medias), media, nota, positivos, len(medias) - positivos - negativos, negativos, base, so_texto
+    )
 
 
-def _medias_do_texto(
-    transcricao: Optional[pd.DataFrame],
-    sinc: Optional[pd.DataFrame],
-    contados: Sequence[AudioDoProjeto],
-    tipo: str,
-) -> List[float]:
-    """Média do texto de cada respondente, ponderada pela duração dos trechos.
+def _linhas_do_respondente(
+    fonte: Optional[pd.DataFrame], contados: Sequence[AudioDoProjeto], tipo: str
+) -> Optional[pd.DataFrame]:
+    """As linhas de `fonte` que são fala de respondente contado, com a coluna `_respondente`.
 
-    A fonte é a da Análise Geral: a transcrição quando ela tem nota, senão o
-    Sincronizado. Na entrevista, entram só as falas do entrevistado que a
-    classificação apontou; quando ela não soube apontar, o áudio inteiro.
+    Na entrevista, entram só as falas do entrevistado que a classificação
+    apontou; quando ela não soube apontar, o áudio inteiro. None quando não
+    sobra linha.
     """
-    fonte = transcricao if sinais.tem_sentimento_texto(transcricao) else sinc
-    if not sinais.tem_sentimento_texto(fonte) or "session_id" not in fonte.columns:
-        return []
+    if fonte is None or fonte.empty or "session_id" not in fonte.columns:
+        return None
     respondente_da_sessao = {str(a.session_id): chave_respondente(a.session_id, tipo) for a in contados}
     linhas = fonte[fonte["session_id"].astype(str).isin(respondente_da_sessao)].copy()
     if linhas.empty:
-        return []
+        return None
     if tipo == ENTREVISTA_QUALITATIVA and "SpeakerName" in linhas.columns:
         falante = {
             str(a.session_id): chave_rotulo((a.classificacao or {}).get("respondente") or "")
@@ -1085,9 +1102,92 @@ def _medias_do_texto(
         alvo = linhas["session_id"].astype(str).map(falante).fillna("")
         locutor = linhas["SpeakerName"].map(lambda s: chave_rotulo(s) if isinstance(s, str) else "")
         linhas = linhas[(alvo == "") | (locutor == alvo)].copy()
+    if linhas.empty:
+        return None
     linhas["_respondente"] = linhas["session_id"].astype(str).map(respondente_da_sessao)
+    return linhas
+
+
+def _medias_do_texto_por_respondente(
+    transcricao: Optional[pd.DataFrame],
+    sinc: Optional[pd.DataFrame],
+    contados: Sequence[AudioDoProjeto],
+    tipo: str,
+) -> Dict[str, float]:
+    """Média do texto de cada respondente, ponderada pela duração dos trechos.
+
+    A fonte é a da Análise Geral: a transcrição quando ela tem nota, senão o
+    Sincronizado.
+    """
+    fonte = transcricao if sinais.tem_sentimento_texto(transcricao) else sinc
+    if not sinais.tem_sentimento_texto(fonte):
+        return {}
+    linhas = _linhas_do_respondente(fonte, contados, tipo)
+    if linhas is None:
+        return {}
     tabela = sinais.sentimento_por_grupo(linhas, "_respondente")
-    return [float(m) for m in tabela["media"]]
+    return {str(grupo): float(media) for grupo, media in zip(tabela["grupo"], tabela["media"])}
+
+
+def _medias_do_texto(
+    transcricao: Optional[pd.DataFrame],
+    sinc: Optional[pd.DataFrame],
+    contados: Sequence[AudioDoProjeto],
+    tipo: str,
+) -> List[float]:
+    """A média do texto de cada respondente, em lista (a base do Termômetro da v2)."""
+    return list(_medias_do_texto_por_respondente(transcricao, sinc, contados, tipo).values())
+
+
+def _indices_por_respondente(
+    sinc: Optional[pd.DataFrame],
+    contados: Sequence[AudioDoProjeto],
+    tipo: str,
+    regua: Optional[sinais.ReferenciaVoz],
+) -> Dict[str, float]:
+    """O índice combinado (metade texto, metade voz) de cada respondente com voz.
+
+    É a conta da lista de Áudios e do Anexo (sinais.indice_combinado_por_trecho,
+    com a régua de voz do projeto inteiro), feita por respondente: a média dos
+    trechos dele, ponderada pela duração da voz. Trecho sem voz ou sem nota do
+    texto não entra; o respondente sem nenhum trecho com os dois fica de fora
+    daqui e entra no Termômetro só pelo texto.
+    """
+    linhas = _linhas_do_respondente(sinc, contados, tipo)
+    if linhas is None or regua is None:
+        return {}
+    trechos = sinais.indice_combinado_por_trecho(linhas, regua)
+    if trechos.empty:
+        return {}
+    respondente_da_sessao = {str(a.session_id): chave_respondente(a.session_id, tipo) for a in contados}
+    trechos = trechos.assign(_respondente=trechos["session_id"].astype(str).map(respondente_da_sessao))
+    indices: Dict[str, float] = {}
+    for respondente, bloco in trechos.groupby("_respondente", sort=True):
+        peso = bloco["_peso"]
+        if not peso.sum() > 0:
+            continue
+        indices[str(respondente)] = float((bloco["indice"] * peso).sum() / peso.sum())
+    return indices
+
+
+def termometro_texto_e_voz(
+    transcricao: Optional[pd.DataFrame],
+    sinc: Optional[pd.DataFrame],
+    contados: Sequence[AudioDoProjeto],
+    tipo: str,
+    regua: Optional[sinais.ReferenciaVoz],
+) -> Termometro:
+    """O Termômetro do relatório por tema: o índice combinado de cada respondente.
+
+    Pedido da Smart Fit (dez/2026): o indicador central junta o que foi dito
+    e o tom de voz. Quem não tem leitura de voz entra pela média do texto, e
+    `so_texto` diz quantos são, para o relatório avisar.
+    """
+    textos = _medias_do_texto_por_respondente(transcricao, sinc, contados, tipo)
+    indices = _indices_por_respondente(sinc, contados, tipo, regua)
+    valores = [indices[r] if r in indices else textos[r] for r in sorted(set(textos) | set(indices))]
+    so_texto = sum(1 for r in textos if r not in indices)
+    return calcular_termometro(valores, BASE_TEXTO_E_VOZ, so_texto)
 
 
 # ---------------------------------------------------------------------------
@@ -1700,7 +1800,12 @@ def agregar(
             for tema in temas
             if tema.faixa in (PADRAO, SINAL)
         },
-        termometro=calcular_termometro(_medias_do_texto(transcricao_projeto, sinc_projeto, contados, tipo)),
+        # O relatório por tema (taxonomia com tag aberta) mede texto e voz; a v2, só o texto.
+        termometro=(
+            termometro_texto_e_voz(transcricao_projeto, sinc_projeto, contados, tipo, reguas.valencia)
+            if taxonomia.tem_tags_abertas
+            else calcular_termometro(_medias_do_texto(transcricao_projeto, sinc_projeto, contados, tipo))
+        ),
         matriz=matriz,
         reguas=reguas,
         delta=delta,
@@ -1896,8 +2001,8 @@ def como_ler_itens(
     if agregacao.exploratoria:
         itens.append((
             "A base ainda é pequena, abaixo de {} respondentes.".format(MIN_RESPONDENTES),
-            "Os resultados são sinais iniciais, a acompanhar nas próximas análises, e não conclusões. "
-            "Por isso esta análise não traz recomendações de ação.",
+            "Os resultados são sinais iniciais, a acompanhar nas próximas análises, e não conclusões."
+            + ("" if por_capitulos else " Por isso esta análise não traz recomendações de ação."),
         ))
     contados = set(agregacao.contados)
     duracoes = [d for d in (_duracao(a) for a in agregacao.recorte if a.audio_id in contados) if d]
@@ -2252,6 +2357,12 @@ def termometro_markdown(agregacao: Agregacao) -> str:
     )
     if t.respondentes < agregacao.n_respondentes:
         texto += " {} dos {} respondentes têm nota do texto.".format(t.respondentes, agregacao.n_respondentes)
+    if t.base == BASE_TEXTO_E_VOZ:
+        if t.so_texto:
+            texto += " {} sem leitura de voz, contados pelo texto.".format(
+                _plural(t.so_texto, "respondente", "respondentes")
+            )
+        return texto + " _Junta o que foi dito e o tom de voz, com o mesmo peso._"
     return texto + " _Leitura do que foi dito; a voz entra pelo sinal emocional dos temas._"
 
 
@@ -2260,12 +2371,25 @@ def termometro_conta_markdown(agregacao: Agregacao) -> str:
     t = agregacao.termometro
     if not t.avaliavel:
         return "Termômetro não avaliável: nenhum respondente do recorte tem nota do sentimento do texto."
+    nota = "{:+d}".format(t.nota) if t.nota else "0"
+    bruto = _enxuto(round(t.media * ESCALA_TERMOMETRO, 2))
+    if t.base == BASE_TEXTO_E_VOZ:
+        texto = (
+            "Índice combinado médio, com o mesmo peso para cada respondente: {} × 5 = {}, arredondado para {}. "
+            "O índice de cada respondente é a média dos trechos dele, ponderada pela duração, de metade texto "
+            "(nota do sentimento) e metade voz (valência em relação à média do projeto, ÷ {} desvios, limitada "
+            "a ±1). Respondente com índice a partir de +0,2 conta como Saúde, e até -0,2, como Oportunidade de "
+            "melhoria.".format(_decimal(t.media), bruto, nota, "{:g}".format(sinais.Z_EXTREMO_VOZ).replace(".", ","))
+        )
+        if t.so_texto:
+            texto += " {} sem trecho com voz e texto ao mesmo tempo, {} pela média do texto.".format(
+                _plural(t.so_texto, "respondente", "respondentes"), "contado" if t.so_texto == 1 else "contados"
+            )
+        return texto + " Não se compara com o Termômetro das análises anteriores a dez/2026, que media só o texto."
     return (
         "Sentimento médio do texto, com o mesmo peso para cada respondente: {} × 5 = {}, arredondado para {}. "
         "Respondente com média a partir de +0,2 conta como positivo, e até -0,2, como negativo.".format(
-            _decimal(t.media),
-            _enxuto(round(t.media * ESCALA_TERMOMETRO, 2)),
-            "{:+d}".format(t.nota) if t.nota else "0",
+            _decimal(t.media), bruto, nota,
         )
     )
 
@@ -2681,7 +2805,13 @@ def _limitacoes(
     else:
         itens.append("Matriz não avaliável: menos de {} áudios com índice no projeto.".format(MIN_AUDIOS_MATRIZ))
     termometro = agregacao.termometro
-    if termometro.avaliavel:
+    if termometro.avaliavel and termometro.base == BASE_TEXTO_E_VOZ:
+        itens.append(
+            "Termômetro: índice combinado (texto e voz) de cada respondente, ponderado pela duração dos trechos, "
+            "e depois a média entre os {}, com o mesmo peso para cada um. Quem não tem leitura de voz entra "
+            "pelo texto.".format(_plural(termometro.respondentes, "respondente com nota", "respondentes com nota"))
+        )
+    elif termometro.avaliavel:
         itens.append(
             "Termômetro: média de cada respondente, ponderada pela duração dos trechos, e depois a média "
             "entre os {}, com o mesmo peso para cada um. Mede o texto, não a voz.".format(

@@ -27,7 +27,6 @@ def resposta_do_capitulo(mensagem: str) -> dict:
     """O que uma IA bem-comportada devolve para a mensagem de um capítulo."""
     subs = _SUB.findall(mensagem)
     falas = _FALA.findall(mensagem)
-    primeira = subs[0] if subs else None
     resposta = {
         "texto": "",
         "falas": [],
@@ -40,40 +39,20 @@ def resposta_do_capitulo(mensagem: str) -> dict:
             }
             for sid in subs
         ],
-        "hipotese": None,
-        "recomendacao": None,
-        "acompanhar": None,
     }
     if "menção isolada" in mensagem:
         resposta["texto"] = "Um cliente reclama da falta de vaga perto da loja no fim de semana."
         resposta["falas"] = [falas[0][0]] if falas else []
     if "fora da taxonomia validada" in mensagem:
         resposta["texto"] = "Reúne elogios gerais à loja."
-    if "Capítulo em padrão" in mensagem and primeira:
-        resposta["recomendacao"] = {
-            "tipo": "Higiene", "driver": "Retenção", "area": "Manutenção",
-            "texto": "Avisar no app a máquina parada antes do pagamento.", "como_medir": "Menções na próxima análise.",
-            "responde_a": [primeira],
-        }
-    if "Capítulo sem recomendação" in mensagem and primeira:
-        resposta["acompanhar"] = {
-            "texto": "Observar se a máquina parada segue nas próximas análises.",
-            "como_investigar": "Perguntar em que horário a máquina parou.",
-            "porque": [primeira],
-        }
     return resposta
 
 
 RESPOSTA_DA_SINTESE = {
     "resumo": "A máquina parada domina o capítulo 1 (8/12) e é a reclamação que puxa o ranking.",
     "termometro": "O saldo reflete as críticas do capítulo 1.",
-    "transversais": [
-        {"texto": "O atrito pode indicar falha de processo.", "como_validar": "Cruzar com o tempo de reparo.",
-         "capitulos": ["c1", "c2"]},
-        {"texto": "Leitura com um capítulo só.", "como_validar": "—", "capitulos": ["c1"]},
-    ],
-    "abertura_reclamacoes": "As reclamações se concentram na máquina parada (capítulo 1).",
-    "matriz": [{"chave": "vinculo", "perfil": "Clientes satisfeitos.", "acao": "Pedir indicação."}],
+    "abertura_reclamacoes": "As críticas se concentram na máquina parada (capítulo 1).",
+    "matriz": [{"chave": "encantamento", "perfil": "Clientes satisfeitos com as máquinas novas."}],
 }
 
 
@@ -112,14 +91,14 @@ class EscritaTests(_Base):
         resultado = self._escrever(IaDeTexto())
 
         self.assertEqual(capitulos.erros(self.doc), [])
-        self.assertEqual(resultado.problemas, ["Síntese: leitura transversal descartada: precisa de dois capítulos ou mais"])
+        self.assertEqual(resultado.problemas, [])
         for cap in self.doc["capitulos"]:
             for sub in cap["subcapitulos"]:
                 self.assertTrue(sub["o_que_foi_dito"])
         self.assertTrue(self._cap("Estacionamento")["texto"])
         self.assertTrue(self._cap(capitulos.TITULO_OUTROS)["texto"])
         self.assertTrue(self.doc["resumo"])
-        self.assertEqual(len(self.doc["transversais"]), 1)
+        self.assertEqual(self.doc["transversais"], [])
         self.assertEqual(resultado.citacoes, [{"file_id": "f1", "filename": "lit.pdf"}])
 
     def test_one_call_per_chapter_and_one_synthesis_with_schema_and_limits(self):
@@ -137,13 +116,36 @@ class EscritaTests(_Base):
         self.assertEqual({c["temperature"] for c in ia.chamadas}, {prompts.TEMPERATURA_ANALISE_GERAL})
         self.assertEqual(capitulos_[0]["system_prompt"], prompts.sistema_capitulo(None))
 
-    def test_exploratory_reading_has_no_recommendation_and_padrao_gets_to_follow_up(self):
-        self._escrever(IaDeTexto())
+    def test_no_chapter_carries_hypothesis_recommendation_or_follow_up(self):
+        # A IA que ainda devolve os campos antigos: eles não entram no documento.
+        def capitulo(mensagem):
+            resposta = resposta_do_capitulo(mensagem)
+            resposta["recomendacao"] = {"tipo": "Higiene", "texto": "Avisar no app."}
+            resposta["hipotese"] = {"texto": "Pode indicar falha.", "como_validar": "x", "apoia_em": []}
+            return resposta
 
-        self.assertTrue(all(c["recomendacao"] is None for c in self.doc["capitulos"]))
-        equipamentos = self._cap("Equipamentos")
-        self.assertIsNotNone(equipamentos["acompanhar"])
-        self.assertIsNone(self._cap("Estacionamento")["acompanhar"])
+        def sintese(_):
+            resposta = copy.deepcopy(RESPOSTA_DA_SINTESE)
+            resposta["transversais"] = [{"texto": "x", "como_validar": "y", "capitulos": ["c1", "c2"]}]
+            resposta["matriz"][0]["acao"] = "Pedir indicação."
+            return resposta
+
+        self.doc["cabecalho"]["exploratoria"] = False
+        self._escrever(IaDeTexto(capitulo, sintese))
+
+        for cap in self.doc["capitulos"]:
+            for chave in ("hipotese", "recomendacao", "acompanhar"):
+                self.assertNotIn(chave, cap)
+        self.assertEqual(self.doc["transversais"], [])
+        self.assertTrue(all("acao" not in g for g in self.doc["matriz"]["grupos"]))
+        self.assertEqual(capitulos.erros(self.doc), [])
+
+    def test_prompts_ask_for_no_action(self):
+        self.assertNotIn("Recomendação:", prompts.sistema_capitulo(None))
+        self.assertNotIn("driver", prompts.sistema_capitulo(None))
+        self.assertIn("não recomenda ações", prompts.sistema_sintese(None))
+        self.assertNotIn("transversais", prompts.sistema_sintese(None))
+        self.assertNotIn("transversal", escrita.mensagem_da_sintese(self.doc))
 
     def test_complaint_critique_comes_from_the_subchapter(self):
         self._escrever(IaDeTexto())
@@ -158,7 +160,7 @@ class EscritaTests(_Base):
         mensagem = next(c["user_prompt"] for c in ia.chamadas if "Capítulo 3 · Estacionamento" in c["user_prompt"])
         self.assertIn("Nunca tem vaga", mensagem)
         self.assertNotIn("máquina travou", mensagem)
-        self.assertIn("não leva hipótese, recomendação", mensagem)
+        self.assertIn("Não escreva hipótese de causa, recomendação", mensagem)
 
     def test_fala_outside_the_candidates_is_dropped_and_asks_once_more(self):
         tentativas = []
@@ -203,29 +205,19 @@ class AplicarTests(_Base):
         mensagem = escrita.mensagem_do_capitulo(self.doc, cap)
         return cap, resposta_do_capitulo(mensagem)
 
-    def test_recommendation_is_dropped_where_the_band_does_not_allow(self):
+    def test_old_fields_of_an_old_chapter_are_dropped_and_the_original_stays(self):
         cap, resposta = self._resposta("Equipamentos")
+        cap["recomendacao"] = {"tipo": "Higiene", "texto": "x"}
         resposta["recomendacao"] = {"tipo": "Higiene", "driver": "Retenção", "area": "x", "texto": "x",
                                     "como_medir": "x", "responde_a": [cap["subcapitulos"][0]["id"]]}
 
         escrito, erros = escrita.aplicar_capitulo(self.doc, cap, resposta)
 
-        self.assertIsNone(escrito["recomendacao"])
-        self.assertIn("recomendação descartada: a faixa do capítulo não permite", erros)
+        self.assertNotIn("recomendacao", escrito)
+        self.assertEqual(erros, [])
         # A cópia: o capítulo original não muda.
         self.assertEqual(cap["subcapitulos"][0]["o_que_foi_dito"], "")
-
-    def test_hypothesis_only_on_an_isolated_subchapter_is_rejected(self):
-        cap, resposta = self._resposta("Equipamentos")
-        pequeno = cap["subcapitulos"][1]
-        self.assertLessEqual(pequeno["respondentes"], 2)
-        resposta["hipotese"] = {"texto": "x", "como_validar": "y", "apoia_em": [pequeno["id"], "c9.s9"]}
-
-        escrito, erros = escrita.aplicar_capitulo(self.doc, cap, resposta)
-
-        self.assertIsNone(escrito["hipotese"])
-        self.assertIn("a hipótese se apoia só em subcapítulo com 1 ou 2 respondentes", erros)
-        self.assertTrue(any("c9.s9" in e for e in erros))
+        self.assertIn("recomendacao", cap)
 
     def test_isolated_chapter_keeps_up_to_two_falas(self):
         cap, resposta = self._resposta("Estacionamento")
@@ -318,15 +310,24 @@ class VerificarSinteseTests(_Base):
         self.assertEqual(avisos, [])
 
 
-class DestinoTests(_Base):
-    def test_band_and_exploratory_reading_decide_the_destination(self):
-        doc = copy.deepcopy(self.doc)
-        padrao = self._cap("Equipamentos")
-        self.assertEqual(escrita.destino(doc, padrao), escrita.Destino(True, False, True, True))
-        doc["cabecalho"]["exploratoria"] = False
-        self.assertEqual(escrita.destino(doc, padrao), escrita.Destino(True, True, False, False))
-        self.assertEqual(escrita.destino(doc, self._cap("Estacionamento")), escrita.Destino(False, False, False, False))
-        self.assertEqual(escrita.destino(doc, self._cap(capitulos.TITULO_OUTROS)), escrita.Destino(False, False, False, False))
+class PrescricaoTests(_Base):
+    def test_text_that_prescribes_action_is_an_error(self):
+        cap = copy.deepcopy(self._cap("Equipamentos"))
+        for sub in cap["subcapitulos"]:
+            sub["o_que_foi_dito"] = "A empresa deve trocar as máquinas da loja."
+            if sub.get("critica") is not None:
+                sub["critica"]["resumo"] = "A máquina para no meio do ciclo."
+        erros, _ = escrita.verificar_capitulo(self.doc, cap)
+        self.assertTrue(any("prescreve ação" in e and "deve" in e for e in erros))
+
+        self.doc["resumo"] = "Recomendamos priorizar a manutenção (capítulo 1)."
+        erros, _ = escrita.verificar_sintese(self.doc, PRESERVAR)
+        self.assertTrue(any("prescreve ação" in e for e in erros))
+
+    def test_description_passes(self):
+        self.doc["resumo"] = "A máquina parada domina o capítulo 1 (8/12): o ciclo pago se perde no meio."
+        erros, _ = escrita.verificar_sintese(self.doc, PRESERVAR)
+        self.assertEqual(erros, [])
 
 
 class ProvedorTests(unittest.TestCase):

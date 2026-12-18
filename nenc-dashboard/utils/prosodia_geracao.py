@@ -828,6 +828,12 @@ def _gerar_por_tema(
         (sumarios.com, sumarios.sem), incluir_legenda, sumarios.fora_do_limite,
         matriz=(capitulos.matriz_numeros_markdown(documento), capitulos.limitacao_da_matriz(documento)),
     )
+    # A lista de conferência das tags entra antes das limitações, que fecham o anexo.
+    lista = "#### {}\n\n{}".format(capitulos.TITULO_AUDIOS_E_TAGS, capitulos.audios_e_tags_markdown(agregacao))
+    if _TITULO_DAS_LIMITACOES in apendice:
+        apendice = apendice.replace(_TITULO_DAS_LIMITACOES, lista + "\n\n" + _TITULO_DAS_LIMITACOES, 1)
+    else:
+        apendice = apendice.rstrip() + "\n\n" + lista
     texto = capitulos.markdown_do_relatorio(documento).rstrip() + "\n\n## Apêndice técnico\n\n" + apendice.strip() + "\n"
     relatorio = rel.Relatorio(
         texto=texto,

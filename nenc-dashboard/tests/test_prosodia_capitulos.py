@@ -203,7 +203,7 @@ class AgregacaoPorCapituloTests(_Base):
         self.assertEqual(cap["subcapitulos"], [])
         self.assertEqual(len(cap["falas"]), 1)
         self.assertEqual(cap["texto"], "")
-        self.assertIsNone(cap["hipotese"])
+        self.assertNotIn("hipotese", cap)
 
     def test_isolated_chapter_with_two_respondents_shows_both_with_the_critique_first(self):
         # "2 elogios" mostrava um elogio só: o outro respondente sumia do capítulo.
@@ -387,7 +387,7 @@ class MarkdownTests(_Base):
         self.assertIn("8/12 (67%) · Padrão", texto)
         self.assertIn("### 1.1 Máquina parada", texto)
         self.assertIn("5 respondentes · 4 críticas · 1 mista", texto)
-        self.assertIn("## Reclamações e feedbacks negativos", texto)
+        self.assertIn("## Oportunidades de melhoria", texto)
         self.assertIn("### 1. Máquina parada", texto)
         primeira = self.trechos[self.caps["Equipamentos"]["subcapitulos"][0]["falas"][0]]
         self.assertIn("> “{}” ({}, {})".format(primeira["texto"], primeira["alias"], primeira["tempo"]), texto)

@@ -526,3 +526,16 @@ Comparação do relatório da Bela Vista II de 14/12 com o de 26/11, ponto a pon
 - **Matriz contra a etiqueta da fala.** Resolvido na §17.4 (leitura por fala); o relatório de 14/12 foi gerado antes.
 - **Contagem do quadro.** "3 elogios" eram 2 respondentes, com o Áudio 061 em dois temas. O quadro conta respondentes distintos e, quando há mais falas que pessoas, diz "em n falas". A mensagem da síntese avisa a IA de que cada linha é uma fala, e não um respondente.
 
+
+## 18. Reunião de feedback com a Smart Fit (18/12/2026)
+
+A Smart Fit pediu um relatório que descreva, e não prescreva: a definição das ações é dela. As decisões, por item:
+
+- **Termômetro de texto e voz.** Nos projetos com tags abertas, o Termômetro passa a ler o índice combinado de cada respondente (texto e voz, 50/50, a mesma conta do Anexo técnico: `rel.termometro_texto_e_voz`). Quem não tem leitura de voz entra pelo texto, e o relatório diz quantos ("4 respondentes sem leitura de voz entraram pelo texto"). As três fatias são Saúde, Neutro e Oportunidade de melhoria, escritas como "7 de 10 (70%)". A nota de −5 a +5 e o medidor ficam, e a capa ganha a barra das fatias. O Termômetro não se compara com as análises anteriores a dez/2026, e o texto do Anexo diz isso. Projetos da v2 (sem tags) seguem com o Termômetro do texto.
+- **Fatias por tema.** Cada capítulo mostra, lado a lado, a polaridade do que foi dito (elogio, mista, crítica) e as fatias de texto e voz (`capitulos.fatias_do_tema`). O valor de cada respondente no tema é a média das frases dele: a frase com voz vale metade texto e metade voz, e a sem voz (ou com menos de 1 s) vale pelo texto. O respondente sem frase cai pela polaridade da menção.
+- **Sem hipótese, recomendação nem "o que acompanhar".** Os capítulos deixam de pedir esses campos, a síntese não escreve leituras transversais nem a ação da Matriz, e a verificação recusa texto que prescreve ação ("recomenda", "deve", "é preciso", "prioridade", "plano de ação"...). O esquema continua aceitando os campos antigos, e as análises salvas antes abrem com eles.
+- **Oportunidades de melhoria.** A seção 3.6 passa a se chamar assim. A ordem não muda e o critério fica escrito, sem a palavra "prioridade": "a ordem do que foi dito, e não uma ordem de prioridade de ação".
+- **Assuntos por áudio.** A visão geral abre com quantos assuntos os áudios trouxeram ("64 respondentes (71 áudios contados) trouxeram 7 assuntos; em média, 1,8 por áudio"), e o Anexo técnico traz a lista "Áudios, tags e frases": uma linha por frase classificada, com a tag, o subtema, a polaridade e a frase sem máscara, para a conferência manual das tags. A fala de alerta crítico fica fora da lista.
+- **Contagem.** Segue por respondente; a capa mostra respondentes e áudios.
+
+Fica para a PR seguinte: o divisor da voz (2 → 1 desvio) só nos projetos com tags abertas, o limiar da etiqueta de voz e da Matriz (0,15 → 0,30), a segunda emoção quando "Neutro" vence e a explicação da voz na página do áudio. A validação usa a unidade com o número de áudios mais perto de 10.

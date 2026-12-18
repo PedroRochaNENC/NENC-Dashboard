@@ -34,8 +34,14 @@
     <div>{{ termometro.nota|medidor(230) }}</div>
     <div>
       <p class="rotulo">Termômetro de Experiência</p>
+      {% if fatias_do_termometro %}
+      <div class="fatias">{{ fatias_do_termometro|barra_fatias(250, 10) }}</div>
+      <p>{{ fatias_do_termometro|texto_fatias }}.</p>
+      <p>Junta o que foi dito e o tom de voz, com o mesmo peso.{% if termometro.so_texto %} {{ termometro.so_texto }} {{ "respondente sem leitura de voz entrou" if termometro.so_texto == 1 else "respondentes sem leitura de voz entraram" }} pelo texto.{% endif %}</p>
+      {% else %}
       <p>{{ termometro.positivos }} positivos · {{ termometro.neutros }} neutros · {{ termometro.negativos }} negativos, entre {{ termometro.avaliaveis }} respondentes com nota do texto.</p>
       <p>Mede o que foi dito. A voz entra na leitura de cada tema.</p>
+      {% endif %}
     </div>
   </div>
 

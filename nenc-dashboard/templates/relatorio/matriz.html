@@ -53,6 +53,7 @@
     {% if grupo.perfil or grupo.acao %}
     <div class="leitura">
       {% if grupo.perfil %}<p><strong>Perfil:</strong> {{ grupo.perfil }}</p>{% endif %}
+      {#- A ação do grupo só existe nas análises anteriores a dez/2026. -#}
       {% if grupo.acao %}<p><strong>{{ "O que acompanhar" if exploratoria else "Ação" }}:</strong> {{ grupo.acao }}</p>{% endif %}
     </div>
     {% endif %}
