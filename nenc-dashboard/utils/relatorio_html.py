@@ -136,6 +136,7 @@ def _ambiente() -> Environment:
         "barra_polaridade": graficos.barra_polaridade,
         "barra_fatias": graficos.barra_fatias,
         "texto_fatias": graficos.texto_fatias,
+        "distribuicao_dos_assuntos": graficos.distribuicao_dos_assuntos,
         "decimal": _decimal,
         "medidor": graficos.medidor,
         "referencias": _referencias,

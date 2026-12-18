@@ -126,8 +126,13 @@ class TermometroTests(unittest.TestCase):
     def test_visao_geral_diz_quantos_assuntos_por_audio(self):
         texto = _texto_visivel(relatorio_html.corpo_html(exemplos.rede(), com_css=False))
         self.assertIn("64 respondentes (71 áudios contados) trouxeram 7 assuntos", texto)
-        self.assertIn("em média, 1,8 por áudio, até 4", texto)
-        self.assertIn("1 assunto: 35 áudios · 2 assuntos: 22 áudios · 3 ou mais: 12 áudios", texto)
+        self.assertIn("cada um tratou, em média, de 1,8 assuntos, e no máximo de 4.", texto)
+        self.assertIn("Com 1 assunto: 35 áudios · com 2: 22 áudios · com 3 ou mais: 12 áudios", texto)
+        self.assertNotIn("até 4. 1", texto)
+
+    def test_matriz_nova_nao_fala_em_risco(self):
+        texto = _texto_visivel(relatorio_html.corpo_html(exemplos.rede(), com_css=False))
+        self.assertNotIn("risco de", texto)
         self.assertIn("Anexo técnico", texto)
 
     def test_ordem_das_oportunidades_nao_fala_em_prioridade_de_acao_como_criterio(self):

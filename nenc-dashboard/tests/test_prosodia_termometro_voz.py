@@ -110,6 +110,11 @@ class FatiasPorTemaTests(unittest.TestCase):
         # Menos de 1 s de voz: a leitura é ruído, e a fala vale pelo texto.
         self.assertEqual(capitulos.fatia(capitulos._valor_da_fala(trecho, curta)), capitulos.NEUTRO)
 
+    def test_grupos_da_matriz_descrevem_sem_orientar(self):
+        for titulo, descricao in capitulos.GRUPOS_DA_MATRIZ.values():
+            for termo in ("risco", "investigar", "detração", "abandono"):
+                self.assertNotIn(termo, descricao.lower(), titulo)
+
     def test_capitulo_nao_leva_hipotese_recomendacao_nem_acompanhar(self):
         for cap in self.doc["capitulos"]:
             for chave in ("hipotese", "recomendacao", "acompanhar"):
@@ -134,8 +139,15 @@ class AssuntosPorAudioTests(FatiasPorTemaTests):
 
     def test_markdown_abre_a_visao_geral_com_os_assuntos(self):
         texto = capitulos.markdown_do_relatorio(self.doc)
-        self.assertIn("12 respondentes (12 áudios contados) trouxeram 4 assuntos nesta análise; cada áudio tratou, "
-                      "em média, de 1,3 assuntos (até 2). 1 assunto: 8 áudios · 2 assuntos: 4 áudios.", texto)
+        self.assertIn("12 respondentes (12 áudios contados) trouxeram 4 assuntos nesta análise. Cada áudio tratou, "
+                      "em média, de 1,3 assuntos, e no máximo de 2. Com 1 assunto: 8 áudios · com 2: 4 áudios.", texto)
+
+    def test_distribuicao_nao_comeca_frase_com_numero(self):
+        self.assertEqual(
+            capitulos.distribuicao_dos_assuntos({"um": 1, "dois": 0, "tres_ou_mais": 3, "nenhum": 2}),
+            "Com 1 assunto: 1 áudio · com 3 ou mais: 3 áudios · sem assunto da taxonomia: 2 áudios.",
+        )
+        self.assertEqual(capitulos.distribuicao_dos_assuntos({}), "")
 
 
 class ListaDoAnexoTests(FatiasPorTemaTests):

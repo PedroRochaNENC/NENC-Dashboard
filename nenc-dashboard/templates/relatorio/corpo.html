@@ -46,13 +46,9 @@
   <section id="visao-geral">
     <h2 class="secao">Visão geral dos temas</h2>
     {% if assuntos and assuntos.audios %}
-    <p class="assuntos"><strong>{{ cabecalho.respondentes }} {{ "respondente" if cabecalho.respondentes == 1 else "respondentes" }} ({{ assuntos.audios }} {{ "áudio contado" if assuntos.audios == 1 else "áudios contados" }})</strong> trouxeram <strong>{{ assuntos.assuntos }} {{ "assunto" if assuntos.assuntos == 1 else "assuntos" }}</strong>. Um áudio pode tratar de vários: em média, {{ assuntos.media_por_audio|decimal }} por áudio, até {{ assuntos.maximo }}.
-      {%- set partes = [] %}
-      {%- if assuntos.um %}{% set _ = partes.append("1 assunto: " ~ assuntos.um ~ (" áudio" if assuntos.um == 1 else " áudios")) %}{% endif %}
-      {%- if assuntos.dois %}{% set _ = partes.append("2 assuntos: " ~ assuntos.dois ~ (" áudio" if assuntos.dois == 1 else " áudios")) %}{% endif %}
-      {%- if assuntos.tres_ou_mais %}{% set _ = partes.append("3 ou mais: " ~ assuntos.tres_ou_mais ~ (" áudio" if assuntos.tres_ou_mais == 1 else " áudios")) %}{% endif %}
-      {%- if assuntos.nenhum %}{% set _ = partes.append("sem assunto da taxonomia: " ~ assuntos.nenhum ~ (" áudio" if assuntos.nenhum == 1 else " áudios")) %}{% endif %}
-      {%- if partes %} <span class="legenda-pol">{{ partes|join(" · ") }}.</span>{% endif %}
+    <p class="assuntos"><strong>{{ cabecalho.respondentes }} {{ "respondente" if cabecalho.respondentes == 1 else "respondentes" }} ({{ assuntos.audios }} {{ "áudio contado" if assuntos.audios == 1 else "áudios contados" }})</strong> trouxeram <strong>{{ assuntos.assuntos }} {{ "assunto" if assuntos.assuntos == 1 else "assuntos" }}</strong>. Um áudio pode tratar de vários: cada um tratou, em média, de {{ assuntos.media_por_audio|decimal }} {{ "assunto" if assuntos.media_por_audio == 1 else "assuntos" }}, e no máximo de {{ assuntos.maximo }}.
+      {%- set distribuicao = assuntos|distribuicao_dos_assuntos %}
+      {%- if distribuicao %} <span class="legenda-pol">{{ distribuicao }}</span>{% endif %}
       A lista de cada áudio, com as tags e as frases, está no Anexo técnico.</p>
     {% endif %}
     <table class="visao">

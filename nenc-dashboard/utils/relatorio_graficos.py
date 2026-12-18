@@ -129,6 +129,28 @@ def texto_fatias(fatias: Dict[str, int]) -> str:
     )
 
 
+def distribuicao_dos_assuntos(assuntos: Dict[str, int]) -> str:
+    """"Com 1 assunto: 5 áudios · com 2: 2 áudios · com 3 ou mais: 3 áudios." ("" sem áudio).
+
+    A frase abre com "Com", e não com o número: "até 5. 1 assunto" lia como
+    uma frase cortada (relatório de 18/12/2026).
+    """
+    def audios(n: int) -> str:
+        return "{} {}".format(n, "áudio" if n == 1 else "áudios")
+
+    partes = [
+        "com {}: {}".format(rotulo, audios(assuntos[chave]))
+        for chave, rotulo in (("um", "1 assunto"), ("dois", "2"), ("tres_ou_mais", "3 ou mais"))
+        if assuntos.get(chave)
+    ]
+    if assuntos.get("nenhum"):
+        partes.append("sem assunto da taxonomia: {}".format(audios(assuntos["nenhum"])))
+    if not partes:
+        return ""
+    texto = " · ".join(partes) + "."
+    return texto[0].upper() + texto[1:]
+
+
 def barra_fatias(fatias: Dict[str, int], largura: float = 160, altura: float = 8) -> Markup:
     """Barra empilhada das três fatias do Termômetro, na proporção dos respondentes."""
     como_polaridade = {_COR_DA_FATIA[nome]: fatias.get(nome, 0) for nome in ORDEM_DAS_FATIAS}
