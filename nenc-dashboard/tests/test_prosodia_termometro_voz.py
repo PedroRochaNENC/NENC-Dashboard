@@ -70,7 +70,8 @@ class TermometroDeTextoEVozTests(unittest.TestCase):
         self.assertIn("tom de voz", rel.termometro_markdown(agregacao))
         conta = rel.termometro_conta_markdown(agregacao)
         self.assertIn("Índice combinado médio", conta)
-        self.assertIn("÷ 2 desvios", conta)
+        # Projeto com tags abertas: a voz é dividida por 1 desvio (PR 2 da reunião de dez/2026).
+        self.assertIn("÷ 1 desvio-padrão", conta)
         self.assertIn("Não se compara", conta)
 
     def test_relatorio_v2_segue_medindo_so_o_texto(self):

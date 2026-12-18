@@ -53,6 +53,50 @@ def _numerico(df: pd.DataFrame, colunas: List[str]) -> pd.DataFrame:
     return work
 
 
+NEUTRO = "Neutro"
+
+
+def emocoes_predominantes(sinc_df: Optional[pd.DataFrame]) -> List[tuple]:
+    """(rótulo, fatia) de cada emoção que foi a mais provável em alguma linha do VAD, da maior para a menor.
+
+    A regra é a da tabela de emoções: em cada linha vale a categoria de maior
+    probabilidade, e a fatia é a parte das linhas em que ela venceu.
+    """
+    if sinc_df is None or sinc_df.empty:
+        return []
+    disponiveis = _colunas_presentes(sinc_df, EMOCOES)
+    if not disponiveis:
+        return []
+    colunas = [c for c, _ in disponiveis]
+    work = _numerico(sinc_df, colunas)[colunas].dropna(how="all")
+    if work.empty:
+        return []
+    fatias = work.idxmax(axis=1).value_counts(normalize=True)
+    rotulos = dict(disponiveis)
+    return [(rotulos[col], float(fatia)) for col, fatia in fatias.items() if fatia > 0]
+
+
+def segunda_emocao(fatias: List[tuple]) -> Optional[tuple]:
+    """A segunda emoção quando "Neutro" vence: o neutro sozinho não diz nada do
+    tom (reunião com a Smart Fit, 18/12/2026). None quando outra emoção vence
+    ou quando não há segunda."""
+    if len(fatias) < 2 or fatias[0][0] != NEUTRO:
+        return None
+    return fatias[1]
+
+
+def texto_emocao(fatias: List[tuple]) -> str:
+    """"Neutro 62%, depois alegria 21%" ou "Alegria 55%"; "" sem emoção."""
+    if not fatias:
+        return ""
+    rotulo, fatia = fatias[0]
+    texto = "{} {:.0f}%".format(rotulo, fatia * 100)
+    segunda = segunda_emocao(fatias)
+    if segunda is not None:
+        texto += ", depois {} {:.0f}%".format(segunda[0].lower(), segunda[1] * 100)
+    return texto
+
+
 def emotion_distribution_text(
     sinc_df: pd.DataFrame,
     group_col: str = "session_id",
@@ -94,7 +138,10 @@ def emotion_distribution_text(
         for coluna in colunas:
             fatia = (bloco["_dominante"] == coluna).sum() / total * 100
             fatias.append(f"{fatia:.0f}%")
-        predominante = rotulos[bloco["_dominante"].value_counts().idxmax()]
+        contagem = bloco["_dominante"].value_counts()
+        predominante = rotulos[contagem.index[0]]
+        if predominante == NEUTRO and len(contagem) > 1:
+            predominante += " (depois {})".format(rotulos[contagem.index[1]].lower())
         linhas.append(
             f"| {grupo} | {total} | " + " | ".join(fatias) + f" | {predominante} |"
         )
@@ -501,12 +548,30 @@ def divergencias_texto(
 # a voz sumiria do índice de qualquer áudio. A régua aqui é o projeto: a voz é
 # o z da valência em relação a todas as linhas do VAD dos áudios do projeto,
 # dividido por 2 e limitado a ±1 (dois desvios equivalem ao extremo do texto).
+# Nos projetos com tags abertas o divisor é 1 (ver Z_EXTREMO_VOZ_TAGS).
 # ---------------------------------------------------------------------------
 
 PESO_TEXTO_INDICE = 0.5
 PESO_VOZ_INDICE = 0.5
 # z da valência que equivale a ±1 na escala do texto.
 Z_EXTREMO_VOZ = 2.0
+# Nos projetos com tags abertas (Smart Fit), um desvio já é o extremo: os
+# áudios são curtos, a valência quase não sai de ±1 desvio e, dividida por 2,
+# a voz mal mexia no índice (reunião de 18/12/2026). Os limiares das etiquetas
+# de voz e da Matriz andam junto (prosodia_relatorio.limiar_valencia), para
+# que elas não mudem.
+Z_EXTREMO_VOZ_TAGS = 1.0
+
+
+def z_extremo_voz(tags_abertas: bool) -> float:
+    """O divisor da voz no índice combinado: 1 desvio com tags abertas, 2 nos demais."""
+    return Z_EXTREMO_VOZ_TAGS if tags_abertas else Z_EXTREMO_VOZ
+
+
+def numero_de_desvios(z_extremo: float) -> str:
+    """"1 desvio-padrão" ou "2 desvios-padrão", para os textos."""
+    numero = "{:g}".format(z_extremo).replace(".", ",")
+    return "{} {}".format(numero, "desvio-padrão" if z_extremo == 1 else "desvios-padrão")
 
 AVISO_INDICE = (
     "_O índice combinado soma duas inferências automáticas — o modelo de "
@@ -523,9 +588,13 @@ class ReferenciaVoz:
     desvio: float
     linhas: int
     audios: int
+    # Desvios da valência que equivalem a ±1 do texto (z_extremo_voz).
+    z_extremo: float = Z_EXTREMO_VOZ
 
 
-def referencia_valencia(sinc_df: Optional[pd.DataFrame]) -> Optional[ReferenciaVoz]:
+def referencia_valencia(
+    sinc_df: Optional[pd.DataFrame], z_extremo: float = Z_EXTREMO_VOZ
+) -> Optional[ReferenciaVoz]:
     """Régua da voz a partir do Sincronizado de todos os áudios do projeto.
 
     None quando não há linhas suficientes ou a valência não varia: sem régua
@@ -541,7 +610,7 @@ def referencia_valencia(sinc_df: Optional[pd.DataFrame]) -> Optional[ReferenciaV
     if not desvio > 0:
         return None
     audios = sinc_df.loc[validas, "session_id"].nunique() if "session_id" in sinc_df.columns else 1
-    return ReferenciaVoz(float(valencia[validas].mean()), desvio, int(validas.sum()), int(audios))
+    return ReferenciaVoz(float(valencia[validas].mean()), desvio, int(validas.sum()), int(audios), z_extremo)
 
 
 _COLUNAS_INDICE_TRECHO = [
@@ -575,7 +644,7 @@ def indice_combinado_por_trecho(sinc_df: Optional[pd.DataFrame], referencia: Opt
     work["sentimento_texto"] = pd.to_numeric(work["sentimento_texto"], errors="coerce")
     work["segmento_idx"] = pd.to_numeric(work["segmento_idx"], errors="coerce")
     work["_peso"] = _peso_duracao(work)
-    work["_voz"] = ((work["dim_valence"] - referencia.media) / referencia.desvio / Z_EXTREMO_VOZ).clip(-1.0, 1.0)
+    work["_voz"] = ((work["dim_valence"] - referencia.media) / referencia.desvio / referencia.z_extremo).clip(-1.0, 1.0)
 
     trechos = work[work["segmento_idx"].notna() & work["sentimento_texto"].notna() & work["_voz"].notna()]
     if trechos.empty:
@@ -666,8 +735,8 @@ def indice_combinado_texto(
         "",
         "_Índice = metade da nota do texto + metade da voz, de -1 a +1, ponderado pela "
         "duração. Voz = desvios-padrão da valência vocal em relação a {} áudio(s) do "
-        "projeto, divididos por {:.0f} e limitados a ±1. Fatias: |índice| < 0,2 é neutro._".format(
-            referencia.audios, Z_EXTREMO_VOZ
+        "projeto, divididos por {} e limitados a ±1. Fatias: |índice| < 0,2 é neutro._".format(
+            referencia.audios, "{:g}".format(referencia.z_extremo).replace(".", ",")
         ),
         AVISO_INDICE,
     ])

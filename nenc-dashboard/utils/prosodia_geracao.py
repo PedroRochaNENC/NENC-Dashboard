@@ -826,7 +826,8 @@ def _gerar_por_tema(
     apendice = rel.apendice_markdown(
         agregacao, sinc_projeto, transcricao_projeto, perguntas_ativacao,
         (sumarios.com, sumarios.sem), incluir_legenda, sumarios.fora_do_limite,
-        matriz=(capitulos.matriz_numeros_markdown(documento), capitulos.limitacao_da_matriz(documento)),
+        matriz=(capitulos.matriz_numeros_markdown(documento, agregacao.reguas.valencia),
+                capitulos.limitacao_da_matriz(documento)),
     )
     # A lista de conferência das tags entra antes das limitações, que fecham o anexo.
     lista = "#### {}\n\n{}".format(capitulos.TITULO_AUDIOS_E_TAGS, capitulos.audios_e_tags_markdown(agregacao))

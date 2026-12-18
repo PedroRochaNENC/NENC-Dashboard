@@ -4,7 +4,9 @@ A lista de Áudios lê `audios.indice_combinado` (e `indice_texto`,
 `indice_voz`), que o dashboard grava a cada importação, reprocessamento ou
 exclusão. O acervo anterior às colunas nasce com NULL. A régua da voz é o
 projeto inteiro, então o cálculo é feito projeto a projeto, com o mesmo
-`calcular_indices` que o app usa.
+`calcular_indices` que o app usa e o divisor da voz de cada projeto (1 desvio
+com tags abertas, 2 nos demais). Serve também para recalcular depois que o
+divisor mudou (dez/2026).
 
 Dry-run por padrão. Dentro do container do dashboard:
     python scripts/backfill_indice_combinado.py --database /app/data/prosodia.db
@@ -22,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts.backfill_interview_qr_codes import _backup  # noqa: E402
-from utils.prosodia_indice import calcular_indices, faixa  # noqa: E402
+from utils.prosodia_indice import calcular_indices, faixa, z_extremo_do_projeto  # noqa: E402
 
 BACKUP_LABEL = "indice_backfill"
 _COLUNAS = ("indice_combinado", "indice_texto", "indice_voz")
@@ -56,10 +58,13 @@ def main() -> int:
             (project_id,),
         ).fetchall()
         total = conn.execute("SELECT COUNT(*) FROM audios WHERE project_id = ?", (project_id,)).fetchone()[0]
-        indices = calcular_indices({str(row["session_id"]): row["sincronizado_csv"] for row in linhas})
+        projeto = conn.execute("SELECT taxonomia FROM projects WHERE id = ?", (project_id,)).fetchone()
+        z_extremo = z_extremo_do_projeto(dict(projeto) if projeto else None)
+        indices = calcular_indices({str(row["session_id"]): row["sincronizado_csv"] for row in linhas}, z_extremo)
         faixas = Counter(faixa(*valores) for valores in indices.values())
         total_faixas.update(faixas)
-        print("  projeto {}: {} de {} audio(s) com indice {}".format(project_id, len(indices), total, dict(faixas)))
+        print("  projeto {} (voz / {:g}): {} de {} audio(s) com indice {}".format(
+            project_id, z_extremo, len(indices), total, dict(faixas)))
         gravacoes.append((project_id, indices))
 
     print("\nResumo: {} audio(s) com indice {}".format(sum(len(i) for _, i in gravacoes), dict(total_faixas)))

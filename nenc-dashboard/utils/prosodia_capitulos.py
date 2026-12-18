@@ -945,26 +945,29 @@ MAX_LINHAS_DA_MATRIZ = 15
 _MAX_FRASE_DA_MATRIZ = 180
 
 
-def quadrante(texto: Optional[float], voz: Optional[float], ativacao: Optional[float]) -> Optional[str]:
+def quadrante(
+    texto: Optional[float], voz: Optional[float], ativacao: Optional[float], limiar: float = rel.LIMIAR_VALENCIA
+) -> Optional[str]:
     """O grupo da Matriz de uma leitura (texto, voz, ativação), ou None quando a voz não acrescenta nada.
 
     Os limiares são os da voz por tema: texto a partir de ±0,2, valência a
-    partir de ±0,15 (já ÷ 2) e ativação a partir de ±0,3. Na crítica, pouca
+    partir de ±0,15 (já ÷ 2; ±0,30 com o divisor 1 das tags abertas, que
+    `limiar` traz) e ativação a partir de ±0,3. Na crítica, pouca
     energia pesa mais que o tom: crítica sem energia é resignação, mesmo com
     o tom negativo.
     """
     if texto is None or voz is None:
         return None
     if texto >= rel.LIMIAR_TEXTO:
-        if voz >= rel.LIMIAR_VALENCIA:
+        if voz >= limiar:
             return ENCANTAMENTO
-        if voz <= -rel.LIMIAR_VALENCIA:
+        if voz <= -limiar:
             return SEM_ENTUSIASMO
         return None
     if texto <= -rel.LIMIAR_TEXTO:
         if ativacao is not None and ativacao <= -rel.LIMIAR_ATIVACAO:
             return RESIGNACAO
-        if voz <= -rel.LIMIAR_VALENCIA or (ativacao is not None and ativacao >= rel.LIMIAR_ATIVACAO):
+        if voz <= -limiar or (ativacao is not None and ativacao >= rel.LIMIAR_ATIVACAO):
             return FORCA
     return None
 
@@ -984,18 +987,18 @@ def quadrante_do_trecho(trecho: rel.Trecho, leitura: rel.LeituraTrecho) -> Optio
     """O grupo da Matriz de uma fala sozinha: é a etiqueta de voz dela no capítulo."""
     if not _com_voz(leitura):
         return None
-    return quadrante(_texto_do_trecho(trecho), leitura.voz, leitura.ativacao)
+    return quadrante(_texto_do_trecho(trecho), leitura.voz, leitura.ativacao, leitura.limiar)
 
 
-def _intensidade(chave: str, voz: float, ativacao: Optional[float]) -> float:
+def _intensidade(chave: str, voz: float, ativacao: Optional[float], limiar: float = rel.LIMIAR_VALENCIA) -> float:
     """O quanto a linha passa do limiar do seu grupo, para ordenar do mais forte ao mais fraco."""
     if chave == ENCANTAMENTO:
-        return voz / rel.LIMIAR_VALENCIA
+        return voz / limiar
     if chave == SEM_ENTUSIASMO:
-        return -voz / rel.LIMIAR_VALENCIA
+        return -voz / limiar
     if chave == RESIGNACAO:
         return -(ativacao or 0.0) / rel.LIMIAR_ATIVACAO
-    return max(-voz / rel.LIMIAR_VALENCIA, (ativacao or 0.0) / rel.LIMIAR_ATIVACAO)
+    return max(-voz / limiar, (ativacao or 0.0) / rel.LIMIAR_ATIVACAO)
 
 
 def _tema_da_linha(capitulo: "_Capitulo", ocorrencia: _Ocorrencia) -> str:
@@ -1030,7 +1033,7 @@ def _linhas_da_matriz(capitulos: Sequence["_Capitulo"], trechos: _Trechos) -> Di
             chave = quadrante_do_trecho(ocorrencia.trecho, ocorrencia.leitura)
             if chave is None:
                 continue
-            forca = _intensidade(chave, ocorrencia.leitura.voz, ocorrencia.leitura.ativacao)
+            forca = _intensidade(chave, ocorrencia.leitura.voz, ocorrencia.leitura.ativacao, ocorrencia.leitura.limiar)
             tema = (chave, ocorrencia.trecho.audio_id, capitulo.documento["id"] + "|" + _tema_da_linha(capitulo, ocorrencia))
             atual = melhor_por_tema.get(tema)
             if atual is None or (forca, -ocorrencia.trecho.linha) > (atual[0], -atual[1].trecho.linha):
@@ -1117,7 +1120,7 @@ def _matriz(agregacao: rel.Agregacao, capitulos: Sequence["_Capitulo"], trechos:
     return {"avaliavel": True, "por_tema": True, "grupos": grupos}
 
 
-def matriz_numeros_markdown(documento: dict) -> str:
+def matriz_numeros_markdown(documento: dict, regua: Optional[sinais.ReferenciaVoz] = None) -> str:
     """A Matriz com os números de cada linha, para o Anexo técnico."""
     matriz = documento.get("matriz") or {}
     if not matriz.get("avaliavel"):
@@ -1127,9 +1130,13 @@ def matriz_numeros_markdown(documento: dict) -> str:
     partes = [
         "Cada linha é a fala de um respondente num tema, lida sozinha, como a etiqueta dela no capítulo; a "
         "mesma fala em dois temas é uma linha só. Texto: "
-        "elogio a partir de +0,2, crítica até -0,2. Voz: o z da valência em relação ao projeto, ÷ 2 e limitado "
-        "a ±1; mais positiva a partir de +0,15, mais negativa até -0,15. Ativação: o z da ativação; mais energia "
-        "a partir de +0,3, menos até -0,3. Trechos com menos de {:.0f} s de voz ficam fora.".format(MIN_SEGUNDOS_DE_VOZ)
+        "elogio a partir de +0,2, crítica até -0,2. Voz: o z da valência em relação ao projeto, ÷ {} e limitado "
+        "a ±1; mais positiva a partir de +{limiar}, mais negativa até -{limiar}. Ativação: o z da ativação; mais "
+        "energia a partir de +0,3, menos até -0,3. Trechos com menos de {:.0f} s de voz ficam fora.".format(
+            "{:g}".format(regua.z_extremo if regua else sinais.Z_EXTREMO_VOZ).replace(".", ","),
+            MIN_SEGUNDOS_DE_VOZ,
+            limiar="{:.2f}".format(rel.limiar_valencia(regua)).replace(".", ","),
+        )
     ]
     for grupo in matriz.get("grupos", []):
         partes.append("**{}** — {} ({} em {} no recorte)".format(

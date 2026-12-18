@@ -41,6 +41,8 @@ from utils.prosodia_project_types import (
     normalize_duracao_esperada,
     normalize_project_type,
 )
+from utils.prosodia_indice import atualizar_sem_derrubar as atualizar_indices_sem_derrubar
+from utils.prosodia_indice import tem_tags_abertas
 from utils.prosodia_temas import (
     MIN_CANDIDATO,
     OUTROS,
@@ -880,6 +882,10 @@ if submitted:
                 taxonomia=taxonomia_salvar,
                 taxonomia_status=status_taxonomia,
             )
+            # O divisor da voz do índice combinado depende das tags abertas
+            # (prosodia_indice.z_extremo_do_projeto): mudou, recalcula.
+            if tem_tags_abertas(project.get("taxonomia")) != tem_tags_abertas(taxonomia_salvar):
+                atualizar_indices_sem_derrubar(project_id)
             st.success("Projeto atualizado!")
         else:
             new_id = create_project(
