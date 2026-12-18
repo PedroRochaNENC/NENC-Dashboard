@@ -442,6 +442,39 @@ def serie_indice(indice_trechos: pd.DataFrame, sinc_df: pd.DataFrame) -> List[Li
     return sorted(serie)
 
 
+def como_ler_a_voz(z_extremo: float) -> str:
+    """A explicação dos sinais de voz da página do áudio, em linguagem de negócio
+    (reunião com a Smart Fit, 18/12/2026). `z_extremo` é o divisor da voz do
+    projeto (prosodia_indice.z_extremo_do_projeto)."""
+    extremo = (
+        "um desvio-padrão acima ou abaixo da média já conta como o extremo (+1 ou −1)"
+        if z_extremo == 1
+        else "{} desvios-padrão acima ou abaixo da média contam como o extremo (+1 ou −1)".format(
+            "{:g}".format(z_extremo).replace(".", ",")
+        )
+    )
+    return "\n".join([
+        "**Índice combinado** (de −1 a +1): metade é a nota do que foi dito e metade é o tom de voz. "
+        "A partir de +0,2 é favorável; até −0,2, desfavorável; entre os dois, neutro.",
+        "",
+        "**Tom de voz**: a valência da voz, comparada com a média de todos os áudios do projeto; "
+        "{}. \"Tom mais positivo\" quer dizer mais positivo que os outros áudios do projeto, e não "
+        "alegria em si.".format(extremo),
+        "",
+        "**Emoção na voz**: em cada pedaço da fala, a emoção mais provável entre neutro, alegria, tristeza "
+        "e raiva. Em fala curta e calma, \"neutro\" costuma vencer; quando ele vence, a página mostra também "
+        "a segunda emoção, que diz para que lado o tom pende.",
+        "",
+        "**Ativação**: a energia da voz, de 0 a 1, seja o tom positivo ou negativo.",
+        "",
+        "**Divergência**: trecho em que o texto e a voz vão em sentidos opostos, como um elogio dito em tom "
+        "negativo.",
+        "",
+        "_São leituras automáticas: valem para comparar áudios do mesmo projeto, e não como diagnóstico do "
+        "que a pessoa sente._",
+    ])
+
+
 def janelas_emocao(sinc_df: pd.DataFrame) -> List[List[float]]:
     """[início, fim, neutro, alegria, tristeza, raiva] por janela do VAD, em fatias que somam 1."""
     if sinc_df is None or sinc_df.empty or not {"start_s", "end_s"}.issubset(sinc_df.columns):
@@ -814,7 +847,7 @@ function esc(s) { const d = document.createElement('div'); d.textContent = s == 
 
 const faixas = [
   {id: 'indice', titulo: 'Índice combinado', sub: 'texto + voz, −1 a +1', tipo: 'indice'},
-  {id: 'emocao', titulo: 'Emoção na voz', sub: 'neutro, alegria, tristeza, raiva', tipo: 'emocao'},
+  {id: 'emocao', titulo: 'Emoção na voz', sub: D.emocao_sub || 'neutro, alegria, tristeza, raiva', tipo: 'emocao'},
   {id: 'ativacao', titulo: 'Ativação', sub: 'arousal, 0 a 1', tipo: 'ativacao'},
 ].concat(D.mais.map(m => ({id: m.coluna, titulo: m.titulo, sub: m.unidade, tipo: 'linha', pontos: m.pontos})));
 

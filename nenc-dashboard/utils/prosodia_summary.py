@@ -31,6 +31,7 @@ from utils import prosodia_db
 from utils.prosodia_unidades import rotulo_unidade
 from utils.prosodia_signals import (
     EMOCOES,
+    Z_EXTREMO_VOZ,
     detectar_divergencias,
     indice_combinado_por_grupo,
     referencia_valencia,
@@ -321,14 +322,15 @@ def divergences(sinc_df: pd.DataFrame) -> Optional[Tuple[int, int]]:
     return int(len(found)), int(found["session_id"].nunique()) if not found.empty else 0
 
 
-def combined_index(sinc_df: pd.DataFrame) -> Optional[dict]:
+def combined_index(sinc_df: pd.DataFrame, z_extremo: float = Z_EXTREMO_VOZ) -> Optional[dict]:
     """Índice combinado de sentimento do projeto inteiro.
 
     A fórmula é a de `prosodia_signals` (a mesma da Análise Geral): metade a
     nota do texto, metade a valência vocal medida contra todos os áudios do
-    projeto. Fatias em proporção do tempo de fala com as duas leituras.
+    projeto, com o divisor do projeto (z_extremo_do_projeto). Fatias em
+    proporção do tempo de fala com as duas leituras.
     """
-    table = indice_combinado_por_grupo(sinc_df, referencia_valencia(sinc_df), None)
+    table = indice_combinado_por_grupo(sinc_df, referencia_valencia(sinc_df, z_extremo), None)
     if table.empty:
         return None
     row = table.iloc[0]

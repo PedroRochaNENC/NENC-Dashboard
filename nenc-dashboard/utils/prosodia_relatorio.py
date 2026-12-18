@@ -82,6 +82,26 @@ LIMIAR_VALENCIA = 0.15
 LIMIAR_ATIVACAO = 0.3
 MIN_RESPONDENTES_VOZ = 5
 
+
+def _decimal_fixo(valor: float) -> str:
+    """0,15 ou 0,30: o limiar com duas casas, como os textos sempre o escreveram."""
+    return "{:.2f}".format(valor).replace(".", ",")
+
+
+def _z_extremo(agregacao: "Agregacao") -> float:
+    return agregacao.reguas.z_extremo
+
+
+def limiar_valencia(regua: Optional[sinais.ReferenciaVoz]) -> float:
+    """O limiar da valência na escala da régua: 0,3 desvio da média do projeto.
+
+    É 0,15 com o divisor 2 e 0,30 com o divisor 1 dos projetos com tags
+    abertas (sinais.Z_EXTREMO_VOZ_TAGS): o mesmo ponto da voz, e as etiquetas
+    de voz e a Matriz não mudam quando o divisor muda.
+    """
+    z_extremo = regua.z_extremo if regua is not None else sinais.Z_EXTREMO_VOZ
+    return round(LIMIAR_VALENCIA * sinais.Z_EXTREMO_VOZ / z_extremo, 6)
+
 # O mesmo corte de ±0,2 do sentimento do texto no resto do NencBoost.
 LIMIAR_TEXTO = 0.2
 
@@ -461,6 +481,8 @@ class Reguas:
 
     valencia: Optional[sinais.ReferenciaVoz] = None
     ativacao: Optional[sinais.ReferenciaVoz] = None
+    # O divisor da voz do projeto, que vale mesmo sem régua (sinais.z_extremo_voz).
+    z_extremo: float = sinais.Z_EXTREMO_VOZ
 
 
 def _referencia(sinc: Optional[pd.DataFrame], coluna: str) -> Optional[sinais.ReferenciaVoz]:
@@ -478,11 +500,13 @@ def _referencia(sinc: Optional[pd.DataFrame], coluna: str) -> Optional[sinais.Re
     return sinais.ReferenciaVoz(float(valores[validas].mean()), desvio, int(validas.sum()), int(audios))
 
 
-def reguas_do_projeto(sinc_projeto: Optional[pd.DataFrame]) -> Reguas:
-    """A valência usa a régua do índice combinado (referencia_valencia), e a
-    ativação, a mesma conta sobre dim_arousal: média e desvio de todas as
-    linhas do VAD do projeto."""
-    return Reguas(sinais.referencia_valencia(sinc_projeto), _referencia(sinc_projeto, "dim_arousal"))
+def reguas_do_projeto(sinc_projeto: Optional[pd.DataFrame], z_extremo: float = sinais.Z_EXTREMO_VOZ) -> Reguas:
+    """A valência usa a régua do índice combinado (referencia_valencia), com o
+    divisor do projeto (sinais.z_extremo_voz), e a ativação, a mesma conta
+    sobre dim_arousal: média e desvio de todas as linhas do VAD do projeto."""
+    return Reguas(
+        sinais.referencia_valencia(sinc_projeto, z_extremo), _referencia(sinc_projeto, "dim_arousal"), z_extremo
+    )
 
 
 @dataclass(frozen=True)
@@ -490,15 +514,18 @@ class LeituraTrecho:
     """Voz e nota do texto de um trecho classificado.
 
     `voz` é a metade de voz do índice combinado (z da valência em relação ao
-    projeto, ÷ 2, limitado a ±1) e `ativacao`, o z de dim_arousal em relação
-    ao projeto, os dois ponderados pela duração das linhas do VAD do trecho;
-    `peso` é essa duração. None quando o trecho não tem dado de voz.
+    projeto, ÷ o divisor da régua, limitado a ±1) e `ativacao`, o z de
+    dim_arousal em relação ao projeto, os dois ponderados pela duração das
+    linhas do VAD do trecho; `peso` é essa duração. None quando o trecho não
+    tem dado de voz. `limiar` é o da valência na escala dessa régua
+    (limiar_valencia).
     """
 
     voz: Optional[float] = None
     ativacao: Optional[float] = None
     peso: float = 0.0
     nota_texto: Optional[float] = None
+    limiar: float = LIMIAR_VALENCIA
 
 
 @dataclass(frozen=True)
@@ -625,7 +652,8 @@ def ler_voz(leituras: Iterable[Tuple[str, LeituraTrecho]], polaridade_predominan
     entra com a média dos trechos dele que têm voz, ponderada pela duração, e
     a leitura é a média entre respondentes, como no Termômetro: quem fala
     muito sobre o tema não decide a leitura sozinho. Valência a partir de
-    +0,15 é "acima do habitual" e até -0,15, "abaixo"; ativação a partir de
+    +0,15 é "acima do habitual" e até -0,15, "abaixo" (0,30 com o divisor 1
+    das tags abertas: o limiar vem das leituras); ativação a partir de
     +0,3 desvio é "alta" e até -0,3, "baixa". Passar do limiar só vale se a
     média sem cada respondente também passa; senão fica no habitual (ou
     média). O qualificador compara a direção da voz com a polaridade
@@ -652,7 +680,8 @@ def ler_voz(leituras: Iterable[Tuple[str, LeituraTrecho]], polaridade_predominan
     ]
     valencia = _media_por_respondente(valencias)
     ativacao = _media_por_respondente(ativacoes)
-    lado, instavel = _lado_estavel(valencias, LIMIAR_VALENCIA)
+    limiar = next((l.limiar for lista in por_respondente.values() for l in lista), LIMIAR_VALENCIA)
+    lado, instavel = _lado_estavel(valencias, limiar)
     direcao = {1: ACIMA, -1: ABAIXO}.get(lado, NO_HABITUAL)
     nivel = ""
     if ativacoes:
@@ -705,7 +734,7 @@ def _ler(selecao: Optional[pd.DataFrame], reguas: Reguas, nota: Optional[float])
     com_valencia = selecao[selecao["valencia"].notna()]
     if reguas.valencia is not None and not com_valencia.empty:
         regua = reguas.valencia
-        z = (com_valencia["valencia"] - regua.media) / regua.desvio / sinais.Z_EXTREMO_VOZ
+        z = (com_valencia["valencia"] - regua.media) / regua.desvio / regua.z_extremo
         peso = float(com_valencia["peso"].sum())
         voz = float((z.clip(-1.0, 1.0) * com_valencia["peso"]).sum() / peso)
     ativacao = None
@@ -714,7 +743,7 @@ def _ler(selecao: Optional[pd.DataFrame], reguas: Reguas, nota: Optional[float])
         regua = reguas.ativacao
         z = (com_ativacao["ativacao"] - regua.media) / regua.desvio
         ativacao = float((z * com_ativacao["peso"]).sum() / com_ativacao["peso"].sum())
-    return LeituraTrecho(voz, ativacao, peso, nota)
+    return LeituraTrecho(voz, ativacao, peso, nota, limiar_valencia(reguas.valencia))
 
 
 def _ler_trechos(
@@ -1222,6 +1251,7 @@ class GrupoMatriz:
     voz_media: Optional[float] = None
     voz_acima: int = 0
     voz_abaixo: int = 0
+    limiar: float = LIMIAR_VALENCIA
 
 
 @dataclass(frozen=True)
@@ -1245,7 +1275,7 @@ def _ativacao_por_audio(sinc: Optional[pd.DataFrame]) -> Dict[str, float]:
     return {str(sessao): float(valor) for sessao, valor in medias.dropna().items()}
 
 
-def _grupo(linhas: List[LinhaMatriz]) -> GrupoMatriz:
+def _grupo(linhas: List[LinhaMatriz], limiar: float = LIMIAR_VALENCIA) -> GrupoMatriz:
     contagem = Counter(tema for linha in linhas for tema in set(linha.temas))
     citados = sorted(
         ((tema, n) for tema, n in contagem.items() if n >= _MIN_AUDIOS_TEMA_NO_GRUPO),
@@ -1257,8 +1287,9 @@ def _grupo(linhas: List[LinhaMatriz]) -> GrupoMatriz:
         len(linhas),
         tuple(citados[:_MAX_TEMAS_NO_GRUPO]),
         sum(vozes) / len(vozes) if vozes else None,
-        sum(1 for voz in vozes if _lado(voz, LIMIAR_VALENCIA) > 0),
-        sum(1 for voz in vozes if _lado(voz, LIMIAR_VALENCIA) < 0),
+        sum(1 for voz in vozes if _lado(voz, limiar) > 0),
+        sum(1 for voz in vozes if _lado(voz, limiar) < 0),
+        limiar,
     )
 
 
@@ -1269,6 +1300,7 @@ def montar_matriz(
     nomes: Dict[int, str],
     temas_por_audio: Dict[int, Tuple[str, ...]],
     frases_por_audio: Optional[Dict[int, str]] = None,
+    limiar: float = LIMIAR_VALENCIA,
 ) -> Matriz:
     """Matriz de Destaques, por áudio.
 
@@ -1316,7 +1348,7 @@ def montar_matriz(
             risco.append(linha)
     vinculo.sort(key=lambda l: (-l.indice, l.alias))
     risco.sort(key=lambda l: (l.texto, l.alias))
-    return Matriz(len(com_indice), corte_indice, corte_ativacao, _grupo(vinculo), _grupo(risco))
+    return Matriz(len(com_indice), corte_indice, corte_ativacao, _grupo(vinculo, limiar), _grupo(risco, limiar))
 
 
 # ---------------------------------------------------------------------------
@@ -1663,7 +1695,7 @@ def agregar(
     curtos = _nomes_curtos(taxonomia)
     mencoes = _mencoes_por_respondente(contados, tipo, conjunto)
     total = len(mencoes)
-    reguas = reguas_do_projeto(sinc_projeto)
+    reguas = reguas_do_projeto(sinc_projeto, sinais.z_extremo_voz(taxonomia.tem_tags_abertas))
     # Outros entra nas ocorrências para o capítulo dele; a tabela v2 não o lê.
     com_outros = conjunto | ({OUTROS} if taxonomia.tem_tags_abertas else set())
     ocorrencias = _ocorrencias(contados, tipo, nomes, com_outros, sinc_projeto, transcricao_projeto, reguas)
@@ -1777,6 +1809,7 @@ def agregar(
         nomes,
         temas_por_audio,
         frases_por_audio,
+        limiar_valencia(reguas.valencia),
     )
 
     return Agregacao(
@@ -1998,6 +2031,14 @@ def como_ler_itens(
         "{}, numa coleta aberta e espontânea.".format(_plural(n, "respondente", "respondentes")),
         "Os temas descrevem esta amostra: as frações não são a proporção do público.",
     ))
+    if por_capitulos and agregacao.termometro.base == BASE_TEXTO_E_VOZ:
+        # A explicação da voz (reunião com a Smart Fit, 18/12/2026): sobe para o
+        # começo porque o relatório por tema mostra só os 3 primeiros itens.
+        itens.append((
+            "O tom de voz entra no Termômetro e nas fatias de cada tema, com o mesmo peso do que foi dito.",
+            "A voz é comparada com a média do próprio projeto: \"tom mais positivo\" é mais positivo que os "
+            "demais relatos, e não alegria em si. Trecho com menos de 1 s de voz vale só pelo texto.",
+        ))
     if agregacao.exploratoria:
         itens.append((
             "A base ainda é pequena, abaixo de {} respondentes.".format(MIN_RESPONDENTES),
@@ -2228,9 +2269,9 @@ def _tabela_grupo(grupo: Optional[GrupoMatriz], cabecalho: Sequence[str], celula
                 "Voz no grupo: média {}; {} acima do habitual (a partir de {}) e {} abaixo (até {}).".format(
                     _decimal(grupo.voz_media),
                     _fracao(grupo.voz_acima, grupo.total),
-                    _decimal(LIMIAR_VALENCIA),
+                    _decimal(grupo.limiar),
                     _fracao(grupo.voz_abaixo, grupo.total),
-                    _decimal(-LIMIAR_VALENCIA),
+                    _decimal(-grupo.limiar),
                 )
             )
         else:
@@ -2377,9 +2418,9 @@ def termometro_conta_markdown(agregacao: Agregacao) -> str:
         texto = (
             "Índice combinado médio, com o mesmo peso para cada respondente: {} × 5 = {}, arredondado para {}. "
             "O índice de cada respondente é a média dos trechos dele, ponderada pela duração, de metade texto "
-            "(nota do sentimento) e metade voz (valência em relação à média do projeto, ÷ {} desvios, limitada "
+            "(nota do sentimento) e metade voz (valência em relação à média do projeto, ÷ {}, limitada "
             "a ±1). Respondente com índice a partir de +0,2 conta como Saúde, e até -0,2, como Oportunidade de "
-            "melhoria.".format(_decimal(t.media), bruto, nota, "{:g}".format(sinais.Z_EXTREMO_VOZ).replace(".", ","))
+            "melhoria.".format(_decimal(t.media), bruto, nota, sinais.numero_de_desvios(_z_extremo(agregacao)))
         )
         if t.so_texto:
             texto += " {} sem trecho com voz e texto ao mesmo tempo, {} pela média do texto.".format(
@@ -2695,9 +2736,10 @@ def _secao_indice(sinc: pd.DataFrame, regua: Optional[sinais.ReferenciaVoz], ses
     )
     return corpo + (
         "\n\n_Índice = metade da nota do texto + metade da voz, de -1 a +1, ponderado pela duração. "
-        "Voz = desvios-padrão da valência vocal em relação a {} do projeto, divididos por {:.0f} e "
+        "Voz = desvios-padrão da valência vocal em relação a {} do projeto, divididos por {} e "
         "limitados a ±1. Fatias em proporção do tempo; |índice| < 0,2 é neutro._\n\n{}".format(
-            _plural(regua.audios, "áudio", "áudios"), sinais.Z_EXTREMO_VOZ, sinais.AVISO_INDICE
+            _plural(regua.audios, "áudio", "áudios"), "{:g}".format(regua.z_extremo).replace(".", ","),
+            sinais.AVISO_INDICE
         )
     )
 
@@ -2779,8 +2821,8 @@ def _limitacoes(
         itens.append(
             "Voz por tema: média de cada respondente nos trechos do tema, ponderada pela duração, e depois "
             "a média entre os respondentes, com o mesmo peso para cada um. Valência é o z da valência "
-            "em relação a {} linhas do VAD de {} do projeto, ÷ 2 e limitado a ±1 (a metade de voz do "
-            "índice combinado): a partir de +0,15, acima do habitual; até -0,15, abaixo. Ativação é o z "
+            "em relação a {} linhas do VAD de {} do projeto, ÷ {} e limitado a ±1 (a metade de voz do "
+            "índice combinado): a partir de +{}, acima do habitual; até -{}, abaixo. Ativação é o z "
             "da ativação em relação às mesmas linhas{}: a partir de +0,3, alta; até -0,3, baixa. Passar do "
             "limiar só vale se a média sem cada um dos respondentes também passa; senão a leitura fica no "
             "habitual (ou média) e aparece como instável. Voz no habitual só atenua o texto com ativação "
@@ -2788,6 +2830,9 @@ def _limitacoes(
             "iniciais.".format(
                 valencia.linhas,
                 _plural(valencia.audios, "áudio", "áudios"),
+                "{:g}".format(valencia.z_extremo).replace(".", ","),
+                _decimal_fixo(limiar_valencia(valencia)),
+                _decimal_fixo(limiar_valencia(valencia)),
                 "" if ativacao is not None else " (sem dado de ativação no projeto)",
                 MIN_RESPONDENTES_VOZ,
             )

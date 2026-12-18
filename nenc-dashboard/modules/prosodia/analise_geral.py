@@ -55,6 +55,7 @@ from utils.prosodia_charts import (
 )
 from utils.prosodia_project_types import ENTREVISTA_QUALITATIVA, normalize_project_type
 from utils import prosodia_geracao as geracao
+from utils.prosodia_indice import z_extremo_do_projeto
 from utils.ai_provider import (
     PROVIDER_OPENAI,
     add_document_to_vector_store,
@@ -558,7 +559,7 @@ if not audios:
 # o índice de um áudio não muda com o recorte e bate com o Resumo e com a
 # página do áudio. O filtro só escolhe quais áudios entram na página.
 all_vad, all_tr, all_sinc = _load_project_frames(project_id, audios_projeto)
-referencia_voz = referencia_valencia(all_sinc)
+referencia_voz = referencia_valencia(all_sinc, z_extremo_do_projeto(project))
 # A Análise Geral também mede contra o projeto inteiro (aliases, régua da voz
 # e terços da Matriz) e conta só o recorte: ela recebe os dois.
 tr_projeto, sinc_projeto = all_tr, all_sinc

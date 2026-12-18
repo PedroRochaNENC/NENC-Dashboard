@@ -17,6 +17,7 @@ user = auth.require_module("prosodia")
 
 from utils import prosodia_db
 from utils import prosodia_summary as summary
+from utils.prosodia_indice import z_extremo_do_projeto
 from utils.project_ui import active_project
 from utils.prosodia_project_types import PROJECT_TYPE_LABELS, normalize_project_type
 
@@ -183,13 +184,13 @@ def _donut(slices, big: str, small: str) -> str:
 
 
 @st.cache_data(show_spinner="Lendo os sinais do projeto…", ttl=600)
-def _signals(project_id: int, version: tuple) -> dict:
+def _signals(project_id: int, version: tuple, z_extremo: float) -> dict:
     tr_df, sinc_df = summary.load_project_signals(project_id)
     return {
         "emocoes": summary.emotion_shares(sinc_df),
         "texto": summary.text_sentiment(tr_df, sinc_df),
         "divergencias": summary.divergences(sinc_df),
-        "indice": summary.combined_index(sinc_df),
+        "indice": summary.combined_index(sinc_df, z_extremo),
     }
 
 
@@ -246,7 +247,7 @@ if entries.empty:
     st.stop()
 
 version = (len(entries), str(entries["entrou_em"].max()), int(entries["n_analyses"].sum()))
-signals = _signals(project["id"], version)
+signals = _signals(project["id"], version, z_extremo_do_projeto(project))
 
 divergence = signals["divergencias"]
 st.markdown(

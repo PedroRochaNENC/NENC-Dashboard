@@ -67,6 +67,7 @@ from utils.prosodia_db import (
     set_audio_unidade,
 )
 from utils.prosodia_indice import atualizar_sem_derrubar as atualizar_indices_sem_derrubar
+from utils.prosodia_indice import z_extremo_do_projeto
 from utils.prosodia_loader import load_prosodia_from_uploads, normalizar_sincronizado
 from utils.prosodia_prompts import (
     MAX_TOKENS_FICHA,
@@ -85,12 +86,14 @@ from utils.prosodia_quality import (
 from utils.prosodia_temas import parse_taxonomia, tem_alerta
 from utils.prosodia_signals import (
     detectar_divergencias,
+    emocoes_predominantes,
     indice_combinado_por_grupo,
     indice_combinado_por_trecho,
     momentos_alta_ativacao,
     montar_evidencias_audio,
     referencia_valencia,
     tem_sentimento_texto,
+    texto_emocao,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -172,15 +175,16 @@ def _rebuild_data(a_id: int, _audio: dict) -> dict:
 
 
 @st.cache_data(show_spinner=False, ttl=600)
-def _referencia_voz_projeto(p_id: int):
-    """Régua da voz do índice combinado: a valência de todos os áudios do projeto."""
+def _referencia_voz_projeto(p_id: int, z_extremo: float):
+    """Régua da voz do índice combinado: a valência de todos os áudios do projeto,
+    com o divisor do projeto (z_extremo_do_projeto), que entra na chave do cache."""
     partes = []
     for session_id, blob in get_sincronizados_for_project(p_id).items():
         try:
             partes.append(normalizar_sincronizado(pd.read_csv(io.BytesIO(blob)), session_id))
         except Exception:
             _LOGGER.exception("Sincronizado ilegivel no audio %s; fora da regua do projeto.", session_id)
-    return referencia_valencia(pd.concat(partes, ignore_index=True) if partes else pd.DataFrame())
+    return referencia_valencia(pd.concat(partes, ignore_index=True) if partes else pd.DataFrame(), z_extremo)
 
 
 data = _rebuild_data(audio_id, audio)
@@ -209,7 +213,7 @@ transcript_text = (
     " ".join(tr_df["Text"].fillna("").astype(str).tolist())
     if not tr_df.empty and "Text" in tr_df.columns else ""
 )
-referencia_voz = _referencia_voz_projeto(project["id"])
+referencia_voz = _referencia_voz_projeto(project["id"], z_extremo_do_projeto(project))
 evidencias = montar_evidencias_audio(vad_df, tr_df, sinc_df, high_activations_list, referencia_voz=referencia_voz)
 tables_text = evidencias.tabelas
 divergencias_df = detectar_divergencias(sinc_df)
@@ -314,6 +318,11 @@ if duracao_s:
     chips.append(_chip("timer", pa.tempo_curto(duracao_s)))
 if not indice_audio.empty:
     chips.append(_chip("arrows-left-right", "índice {}".format(pa.numero(indice_audio.iloc[0]["indice"]))))
+# A emoção que mais venceu na voz e, quando é "Neutro", a segunda: o neutro
+# sozinho não diz nada do tom.
+emocoes_audio = emocoes_predominantes(sinc_df)
+if emocoes_audio:
+    chips.append(_chip("", "emoção na voz: {}".format(html.escape(texto_emocao(emocoes_audio)))))
 if quality:
     rotulo, cor, fundo = _QUALIDADE.get(quality.get("overall_status"), ("—", "var(--nenc-muted)", "transparent"))
     chips.append(_chip("", "Qualidade: {}".format(rotulo), cor, fundo, cor))
@@ -475,7 +484,9 @@ if focus and focus.get("audio_id") == audio_id and focus.get("question"):
     st.caption("Ouvindo a partir de {} · {}".format(
         pa.tempo_curto(foco) if foco is not None else focus.get("timestamp", ""), focus.get("question")))
 
-_, c_mais = st.columns([5, 1])
+_, c_ler, c_mais = st.columns([3.8, 1.2, 1], vertical_alignment="center")
+with c_ler.popover("Como ler a voz", width="stretch"):
+    st.markdown(pa.como_ler_a_voz(referencia_voz.z_extremo if referencia_voz else z_extremo_do_projeto(project)))
 mais_sinais = c_mais.toggle("Mais sinais", key=f"au_mais_{audio_id}",
                             help="Pitch (F0), volume, taxa de fala e entonação, as faixas da timeline antiga.")
 components.html(pa.faixas_html({
@@ -485,6 +496,7 @@ components.html(pa.faixas_html({
     "faixas_div": pa.faixas_divergencia(sinc_df, divergencias_df),
     "indice": pa.serie_indice(indice_trechos, sinc_df),
     "emocao": pa.janelas_emocao(sinc_df),
+    "emocao_sub": texto_emocao(emocoes_audio).lower(),
     "ativacao": pa.serie_linha(sinc_df, "dim_arousal"),
     "mais": [
         {"coluna": coluna, "titulo": titulo, "unidade": unidade, "pontos": pa.serie_linha(sinc_df, coluna)}

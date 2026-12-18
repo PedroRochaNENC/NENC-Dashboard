@@ -538,4 +538,11 @@ A Smart Fit pediu um relatório que descreva, e não prescreva: a definição da
 - **Assuntos por áudio.** A visão geral abre com quantos assuntos os áudios trouxeram ("64 respondentes (71 áudios contados) trouxeram 7 assuntos; em média, 1,8 por áudio"), e o Anexo técnico traz a lista "Áudios, tags e frases": uma linha por frase classificada, com a tag, o subtema, a polaridade e a frase sem máscara, para a conferência manual das tags. A fala de alerta crítico fica fora da lista.
 - **Contagem.** Segue por respondente; a capa mostra respondentes e áudios.
 
-Fica para a PR seguinte: o divisor da voz (2 → 1 desvio) só nos projetos com tags abertas, o limiar da etiqueta de voz e da Matriz (0,15 → 0,30), a segunda emoção quando "Neutro" vence e a explicação da voz na página do áudio. A validação usa a unidade com o número de áudios mais perto de 10.
+### 18.1 A voz (PR 2)
+
+- **Divisor da voz.** Nos projetos com tags abertas, a voz do índice combinado é o z da valência ÷ 1, e não ÷ 2 (`sinais.Z_EXTREMO_VOZ_TAGS`, `sinais.z_extremo_voz`): nos áudios curtos a valência quase não sai de ±1 desvio, e dividida por 2 a voz mal mexia no índice. O divisor fica na régua (`ReferenciaVoz.z_extremo`) e vale em todas as telas que usam o índice: a página do áudio, a Análise Geral, o Resumo, o índice gravado por áudio (`prosodia_indice.z_extremo_do_projeto`) e o relatório. Mudar a taxonomia de categorias para tags abertas (ou o contrário) na Preparação recalcula os índices do projeto. Os índices já gravados só mudam na próxima importação ou com `scripts/backfill_indice_combinado.py --apply`.
+- **Limiar das etiquetas de voz e da Matriz.** Passa de 0,15 para 0,30 junto com o divisor (`rel.limiar_valencia`: 0,3 desvio nos dois casos), para que as etiquetas e a Matriz não mudem. A faixa "Divergente" da lista de Áudios (voz e texto a ±0,2 em sentidos opostos) não tem limiar próprio e passa a aparecer mais nos projetos com tags.
+- **Segunda emoção.** Quando "Neutro" é a emoção que mais vence na voz, a página do áudio mostra também a segunda ("Neutro 60%, depois alegria 30%"), no selo do topo e na faixa "Emoção na voz"; a tabela de emoções da análise por IA faz o mesmo.
+- **Explicação da voz.** A página do áudio ganha o botão "Como ler a voz" (índice, tom de voz com o divisor do projeto, emoção, ativação e divergência), e o "Como ler" do relatório por tema ganha um item sobre a voz no Termômetro e nas fatias.
+
+A validação usa a unidade com o número de áudios mais perto de 10.
